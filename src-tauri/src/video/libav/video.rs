@@ -58,7 +58,9 @@ pub struct VideoSpec<'a> {
 const HARDWARE: &[&str] = &["d3d11va", "dxva2", "cuda"];
 #[cfg(target_os = "macos")]
 const HARDWARE: &[&str] = &["videotoolbox"];
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(target_os = "android")]
+const HARDWARE: &[&str] = &["mediacodec"];
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
 const HARDWARE: &[&str] = &["vaapi", "cuda", "vdpau"];
 const DEVICE_SCALERS: [(&str, AVPixelFormat, Scaler); 4] = [
     ("cuda", AV_PIX_FMT_CUDA, |(width, height), format| {

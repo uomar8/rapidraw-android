@@ -67,6 +67,7 @@ export enum Invokes {
   InvokeGenerativeReplaseWithMaskDef = 'invoke_generative_replace_with_mask_def',
   IsTetheringSupported = 'is_tethering_supported',
   IsWgpuRendererSupported = 'is_wgpu_renderer_supported',
+  ListAndroidStorageRoots = 'list_android_storage_roots',
   ListImagesInDir = 'list_images_in_dir',
   ListImagesRecursive = 'list_images_recursive',
   LoadImage = 'load_image',

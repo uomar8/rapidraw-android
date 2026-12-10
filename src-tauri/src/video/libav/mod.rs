@@ -93,6 +93,8 @@ fn library_file(name: &str, major: u32) -> String {
         format!("{}-{}.dll", name, major)
     } else if cfg!(target_os = "macos") {
         format!("lib{}.{}.dylib", name, major)
+    } else if cfg!(target_os = "android") {
+        format!("lib{}.so", name)
     } else {
         format!("lib{}.so.{}", name, major)
     }
@@ -102,6 +104,10 @@ fn search_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(dir) = std::env::var_os("RAPIDRAW_FFMPEG_DIR") {
         dirs.push(PathBuf::from(dir));
+    }
+    #[cfg(target_os = "android")]
+    if let Some(dir) = crate::platform::android::get_android_native_lib_dir() {
+        dirs.push(dir);
     }
     if let Some(resources) = crate::render::gpu::context::app_handle().and_then(|app| {
         app.path()
@@ -145,6 +151,22 @@ unsafe fn open_library(path: &Path) -> Result<libloading::Library, libloading::E
 }
 
 fn load() -> Option<Libav> {
+    #[cfg(target_os = "android")]
+    {
+        // With extractNativeLibs="false" (useLegacyPackaging = false for 16KB mmap),
+        // .so libraries live uncompressed inside base.apk!/lib/arm64-v8a/ and do not
+        // exist on disk at nativeLibraryDir. Probe bare SONAMEs via Android's linker first.
+        match load_from_prefix(None) {
+            Ok(libav) => {
+                log::info!(
+                    "Loaded FFmpeg {} from Android APK namespace",
+                    unsafe { text(libav.util.av_version_info()) }.unwrap_or_default()
+                );
+                return Some(libav);
+            }
+            Err(e) => log::warn!("Direct Android APK FFmpeg load failed ({}); trying search dirs", e),
+        }
+    }
     for dir in search_dirs() {
         if !dir
             .join(library_file(LIBRARIES[0].0, LIBRARIES[0].1))
@@ -168,17 +190,39 @@ fn load() -> Option<Libav> {
 }
 
 fn load_from(dir: &Path) -> Result<Libav, String> {
+    load_from_prefix(Some(dir))
+}
+
+fn load_from_prefix(dir: Option<&Path>) -> Result<Libav, String> {
     let mut libraries = Vec::new();
     for (name, major) in LIBRARIES {
-        let library = unsafe { open_library(&dir.join(library_file(name, major))) }
-            .map_err(|e| format!("{}: {}", name, e))?;
+        let filename = library_file(name, major);
+        let target = match dir {
+            Some(dir) => dir.join(&filename),
+            None => PathBuf::from(&filename),
+        };
+        let library = unsafe { open_library(&target) }.map_err(|e| format!("{}: {}", name, e))?;
         libraries.push(library);
     }
     let mut libraries = libraries.into_iter();
     let mut next = || libraries.next().expect("every FFmpeg library is loaded");
     let util = unsafe { AvUtil::from_library(next()) }.map_err(|e| e.to_string())?;
     let support = vec![next(), next()];
-    let codec = unsafe { AvCodec::from_library(next()) }.map_err(|e| e.to_string())?;
+    let codec_lib = next();
+    #[cfg(target_os = "android")]
+    {
+        type SetJavaVmFn = unsafe extern "C" fn(*mut std::ffi::c_void, *mut std::ffi::c_void) -> c_int;
+        if let Ok(set_java_vm) = unsafe { codec_lib.get::<SetJavaVmFn>(b"av_jni_set_java_vm\0") } {
+            let vm_ptr = ndk_context::android_context().vm();
+            let rc = unsafe { set_java_vm(vm_ptr, ptr::null_mut()) };
+            if rc < 0 {
+                log::warn!("av_jni_set_java_vm returned {}", rc);
+            } else {
+                log::info!("Registered JavaVM with FFmpeg JNI/MediaCodec");
+            }
+        }
+    }
+    let codec = unsafe { AvCodec::from_library(codec_lib) }.map_err(|e| e.to_string())?;
     let format = unsafe { AvFormat::from_library(next()) }.map_err(|e| e.to_string())?;
     let filter = unsafe { AvFilter::from_library(next()) }.map_err(|e| e.to_string())?;
     let majors = unsafe {

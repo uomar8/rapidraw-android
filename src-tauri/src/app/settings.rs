@@ -898,11 +898,19 @@ impl AppSettings {
     }
 
     pub fn wgpu_renderer_enabled(&self) -> bool {
-        cfg!(not(target_os = "android"))
-            && wgpu_renderer_available()
-            && self
-                .use_wgpu_renderer
-                .unwrap_or(cfg!(not(target_os = "linux")))
+        #[cfg(target_os = "android")]
+        {
+            crate::platform::android::android_surface_ready()
+                && wgpu_renderer_available()
+                && self.use_wgpu_renderer.unwrap_or(true)
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            wgpu_renderer_available()
+                && self
+                    .use_wgpu_renderer
+                    .unwrap_or(cfg!(not(target_os = "linux")))
+        }
     }
 }
 
@@ -980,9 +988,9 @@ impl Default for AppSettings {
             is_waveform_visible: Some(false),
             waveform_height: Some(220),
             active_waveform_channel: Some("luma".to_string()),
-            #[cfg(any(target_os = "linux", target_os = "android"))]
+            #[cfg(target_os = "linux")]
             use_wgpu_renderer: Some(false),
-            #[cfg(not(any(target_os = "linux", target_os = "android")))]
+            #[cfg(not(target_os = "linux"))]
             use_wgpu_renderer: Some(true),
             editor_neutral_grey_bg: Some(false),
             canvas_input_mode: Some("mouse".to_string()),

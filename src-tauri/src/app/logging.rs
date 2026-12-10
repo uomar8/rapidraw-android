@@ -4,20 +4,34 @@ use std::panic;
 use tauri::Manager;
 
 pub fn setup_logging(app_handle: &tauri::AppHandle) {
-    let log_dir = match app_handle.path().app_log_dir() {
-        Ok(dir) => dir,
-        Err(e) => {
-            eprintln!("Failed to get app log directory: {}", e);
-            return;
-        }
+    #[cfg(target_os = "android")]
+    let log_dir = crate::platform::android_observability::android_log_dir()
+        .or_else(|| app_handle.path().app_log_dir().ok());
+    #[cfg(not(target_os = "android"))]
+    let log_dir = app_handle.path().app_log_dir().ok();
+
+    let Some(log_dir) = log_dir else {
+        eprintln!("Failed to get app log directory");
+        return;
     };
 
     if let Err(e) = fs::create_dir_all(&log_dir) {
         eprintln!("Failed to create log directory at {:?}: {}", log_dir, e);
     }
 
+    #[cfg(target_os = "android")]
+    let log_file_path = log_dir.join(crate::platform::android_observability::LAST_LOG_NAME);
+    #[cfg(not(target_os = "android"))]
     let log_file_path = log_dir.join("app.log");
 
+    #[cfg(target_os = "android")]
+    let log_file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .append(true)
+        .open(&log_file_path)
+        .ok();
+    #[cfg(not(target_os = "android"))]
     let log_file = fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -74,6 +88,8 @@ pub fn setup_logging(app_handle: &tauri::AppHandle) {
             || "at an unknown location".to_string(),
             |loc| format!("at {}:{}:{}", loc.file(), loc.line(), loc.column()),
         );
+        #[cfg(target_os = "android")]
+        crate::platform::android_observability::record_panic(&location, message.trim());
         log::error!("PANIC! {} - {}", location, message.trim());
     }));
 
@@ -85,6 +101,13 @@ pub fn setup_logging(app_handle: &tauri::AppHandle) {
 
 #[tauri::command]
 pub fn get_log_file_path(app_handle: tauri::AppHandle) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    if let Some(dir) = crate::platform::android_observability::android_log_dir() {
+        return Ok(dir
+            .join(crate::platform::android_observability::LAST_LOG_NAME)
+            .to_string_lossy()
+            .to_string());
+    }
     let log_dir = app_handle.path().app_log_dir().map_err(|e| e.to_string())?;
     let log_file_path = log_dir.join("app.log");
     Ok(log_file_path.to_string_lossy().to_string())

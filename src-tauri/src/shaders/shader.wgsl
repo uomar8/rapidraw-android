@@ -1151,19 +1151,35 @@ fn apply_monochrome_toning(srgb_gray: f32, mono: MonochromeSettings) -> vec3<f32
     return display_encode(oklab_to_working(vec3<f32>(lightness, ab)));
 }
 
-fn sample_gf_tex(tex: texture_2d<f32>, abs_coord: vec2<u32>) -> vec4<f32> {
+fn sample_gf_tex_coeffs(abs_coord: vec2<u32>) -> vec4<f32> {
     let full = vec2<f32>(textureDimensions(input_texture));
-    let low_i = vec2<i32>(textureDimensions(tex));
+    let low_i = vec2<i32>(textureDimensions(gf_coeffs_texture));
     let p = (vec2<f32>(abs_coord) + 0.5) / full * vec2<f32>(low_i) - 0.5;
     let fl = floor(p);
     let w = p - fl;
     let max_idx = low_i - vec2<i32>(1);
     let c0 = clamp(vec2<i32>(fl), vec2<i32>(0), max_idx);
     let c1 = clamp(vec2<i32>(fl) + vec2<i32>(1), vec2<i32>(0), max_idx);
-    let v00 = textureLoad(tex, c0, 0);
-    let v10 = textureLoad(tex, vec2<i32>(c1.x, c0.y), 0);
-    let v01 = textureLoad(tex, vec2<i32>(c0.x, c1.y), 0);
-    let v11 = textureLoad(tex, c1, 0);
+    let v00 = textureLoad(gf_coeffs_texture, c0, 0);
+    let v10 = textureLoad(gf_coeffs_texture, vec2<i32>(c1.x, c0.y), 0);
+    let v01 = textureLoad(gf_coeffs_texture, vec2<i32>(c0.x, c1.y), 0);
+    let v11 = textureLoad(gf_coeffs_texture, c1, 0);
+    return mix(mix(v00, v10, w.x), mix(v01, v11, w.x), w.y);
+}
+
+fn sample_gf_tex_haze(abs_coord: vec2<u32>) -> vec4<f32> {
+    let full = vec2<f32>(textureDimensions(input_texture));
+    let low_i = vec2<i32>(textureDimensions(haze_texture));
+    let p = (vec2<f32>(abs_coord) + 0.5) / full * vec2<f32>(low_i) - 0.5;
+    let fl = floor(p);
+    let w = p - fl;
+    let max_idx = low_i - vec2<i32>(1);
+    let c0 = clamp(vec2<i32>(fl), vec2<i32>(0), max_idx);
+    let c1 = clamp(vec2<i32>(fl) + vec2<i32>(1), vec2<i32>(0), max_idx);
+    let v00 = textureLoad(haze_texture, c0, 0);
+    let v10 = textureLoad(haze_texture, vec2<i32>(c1.x, c0.y), 0);
+    let v01 = textureLoad(haze_texture, vec2<i32>(c0.x, c1.y), 0);
+    let v11 = textureLoad(haze_texture, c1, 0);
     return mix(mix(v00, v10, w.x), mix(v01, v11, w.x), w.y);
 }
 
@@ -1330,7 +1346,7 @@ fn apply_sharpen(
 
     let l = sqrt(max(get_luma(color), 0.0));
     let l1 = sqrt(max(get_luma(b1_lin), 0.0));
-    let band = sample_gf_tex(gf_coeffs_texture, abs_coord).zw;
+    let band = sample_gf_tex_coeffs(abs_coord).zw;
     let wide = band.x * min(l, SH_WIDE_SPAN * band.y);
 
     let max_idx = vec2<i32>(textureDimensions(input_texture)) - vec2<i32>(1);
@@ -1448,7 +1464,7 @@ fn apply_dehaze(color: vec3<f32>, abs_coord: vec2<u32>, local_luma: f32, amount:
     let air = textureLoad(airlight_texture, vec2<i32>(0, 0), 0);
     let rgb = max(color, vec3<f32>(0.0));
     let guide = min(pow(get_luma(rgb) / air.w, HZ_GUIDE_GAMMA), HZ_GUIDE_MAX);
-    let ab = sample_gf_tex(haze_texture, abs_coord).xy;
+    let ab = sample_gf_tex_haze(abs_coord).xy;
     let veil = clamp(ab.x * guide + ab.y, 0.0, 1.0);
 
     if (amount < 0.0) {
@@ -1746,8 +1762,8 @@ fn srgb_display_to_working(display: vec3<f32>) -> vec3<f32> {
     return linear_to_srgb(SRGB_TO_WORKING * srgb_to_linear(display));
 }
 
-fn sample_light(t: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
-    let dims = vec2<f32>(textureDimensions(t));
+fn sample_bloom(uv: vec2<f32>) -> vec4<f32> {
+    let dims = vec2<f32>(textureDimensions(bloom_texture));
     let p = uv * dims - 0.5;
     let i = floor(p);
     let f = p - i;
@@ -1761,10 +1777,32 @@ fn sample_light(t: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
     let g1 = w2 + w3;
     let c0 = (i - 0.5 + w1 / g0) / dims;
     let c1 = (i + 1.5 + w3 / g1) / dims;
-    let a = textureSampleLevel(t, light_sampler, c0, 0.0);
-    let b = textureSampleLevel(t, light_sampler, vec2<f32>(c1.x, c0.y), 0.0);
-    let c = textureSampleLevel(t, light_sampler, vec2<f32>(c0.x, c1.y), 0.0);
-    let d = textureSampleLevel(t, light_sampler, c1, 0.0);
+    let a = textureSampleLevel(bloom_texture, light_sampler, c0, 0.0);
+    let b = textureSampleLevel(bloom_texture, light_sampler, vec2<f32>(c1.x, c0.y), 0.0);
+    let c = textureSampleLevel(bloom_texture, light_sampler, vec2<f32>(c0.x, c1.y), 0.0);
+    let d = textureSampleLevel(bloom_texture, light_sampler, c1, 0.0);
+    return g0.y * (g0.x * a + g1.x * b) + g1.y * (g0.x * c + g1.x * d);
+}
+
+fn sample_flare(uv: vec2<f32>) -> vec4<f32> {
+    let dims = vec2<f32>(textureDimensions(flare_texture));
+    let p = uv * dims - 0.5;
+    let i = floor(p);
+    let f = p - i;
+    let f2 = f * f;
+    let f3 = f2 * f;
+    let w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+    let w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    let w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+    let w3 = f3 / 6.0;
+    let g0 = w0 + w1;
+    let g1 = w2 + w3;
+    let c0 = (i - 0.5 + w1 / g0) / dims;
+    let c1 = (i + 1.5 + w3 / g1) / dims;
+    let a = textureSampleLevel(flare_texture, light_sampler, c0, 0.0);
+    let b = textureSampleLevel(flare_texture, light_sampler, vec2<f32>(c1.x, c0.y), 0.0);
+    let c = textureSampleLevel(flare_texture, light_sampler, vec2<f32>(c0.x, c1.y), 0.0);
+    let d = textureSampleLevel(flare_texture, light_sampler, c1, 0.0);
     return g0.y * (g0.x * a + g1.x * b) + g1.y * (g0.x * c + g1.x * d);
 }
 
@@ -1962,7 +2000,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     locally_contrasted_rgb *= exp2(lc_log_gain);
 
     if (has_feature(F_DEHAZE)) {
-        let gf = sample_gf_tex(gf_coeffs_texture, absolute_coord).xy;
+        let gf = sample_gf_tex_coeffs(absolute_coord).xy;
         let local_luma = exp2(gf.x * gf_i + gf.y);
         locally_contrasted_rgb = apply_dehaze(locally_contrasted_rgb, absolute_coord, local_luma, t_dehaze);
     }
@@ -1973,7 +2011,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let light_uv = (vec2<f32>(absolute_coord) + 0.5) / full_dims;
         let light_exposure = exp2(t_exposure - adjustments.global.exposure);
         if (t_glow > 0.0 || t_halation > 0.0) {
-            let bloom = sample_light(bloom_texture, light_uv) * light_exposure;
+            let bloom = sample_bloom(light_uv) * light_exposure;
             if (t_glow > 0.0) {
                 processed_rgb = apply_glow_bloom(processed_rgb, bloom.rgb, t_glow);
             }
@@ -1982,7 +2020,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             }
         }
         if (t_flare > 0.0) {
-            let flare = sample_light(flare_texture, light_uv).rgb * light_exposure;
+            let flare = sample_flare(light_uv).rgb * light_exposure;
             processed_rgb += flare * t_flare * light_protection(processed_rgb);
         }
     }

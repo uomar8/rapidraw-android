@@ -103,10 +103,19 @@ pub(crate) fn read_buffer<T>(
             submission_index: None,
             timeout: Some(std::time::Duration::from_secs(10)),
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            crate::render::gpu::context::mark_gpu_device_lost();
+            e.to_string()
+        })?;
     rx.recv()
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            crate::render::gpu::context::mark_gpu_device_lost();
+            e.to_string()
+        })?
+        .map_err(|e| {
+            crate::render::gpu::context::mark_gpu_device_lost();
+            e.to_string()
+        })?;
     let data = consume(&buffer.slice(..).get_mapped_range());
     buffer.unmap();
     Ok(data)
@@ -164,11 +173,18 @@ pub(crate) fn read_texture_rows<T>(
             submission_index: None,
             timeout: Some(std::time::Duration::from_secs(60)),
         })
-        .map_err(|e| format!("Failed while polling mapped GPU buffer: {}", e))?;
-    let map_result = rx
-        .recv()
-        .map_err(|e| format!("Failed receiving GPU map result: {}", e))?;
-    map_result.map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            crate::render::gpu::context::mark_gpu_device_lost();
+            format!("Failed while polling mapped GPU buffer: {}", e)
+        })?;
+    let map_result = rx.recv().map_err(|e| {
+        crate::render::gpu::context::mark_gpu_device_lost();
+        format!("Failed receiving GPU map result: {}", e)
+    })?;
+    map_result.map_err(|e| {
+        crate::render::gpu::context::mark_gpu_device_lost();
+        e.to_string()
+    })?;
 
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mapped = buffer_slice.get_mapped_range();
@@ -177,7 +193,10 @@ pub(crate) fn read_texture_rows<T>(
         output_buffer.unmap();
         data
     }))
-    .map_err(|_| "GPU device was lost while reading back the image".to_string())
+    .map_err(|_| {
+        crate::render::gpu::context::mark_gpu_device_lost();
+        "GPU device was lost while reading back the image".to_string()
+    })
 }
 
 #[repr(C)]

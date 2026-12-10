@@ -48,6 +48,7 @@ import { TransformState } from '../../types/editor';
 import { Invokes } from '../../types/invokes';
 import { cancelCanvasTool, croppedImageSize, useEditorStore, WgpuPhase } from '../../store/useEditorStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
+import { hapticTick } from '../../utils/haptics';
 import { usableActivePanel, useUIStore } from '../../store/useUIStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import {
@@ -249,6 +250,8 @@ export default function Editor({
   const setEditor = useEditorStore((s) => s.setEditor);
   const toggleFullScreen = useUIStore((s) => s.toggleFullScreen);
   const editHistory = useEditHistory();
+  const editHistoryRef = useRef(editHistory);
+  editHistoryRef.current = editHistory;
 
   const isAndroid = osPlatform === 'android';
 
@@ -310,6 +313,16 @@ export default function Editor({
   const wheelSnapTimeout = useRef<number | null>(null);
   const isMiddleMousePanning = useRef(false);
   const wasPanningDisabledOnDown = useRef(false);
+  const lastPenSeenAtRef = useRef<number>(0);
+  const multiTapRef = useRef<{
+    maxFingers: number;
+    startTime: number;
+    maxDelta: number;
+    startPos: Map<number, { x: number; y: number }>;
+  } | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressHoldingCompareRef = useRef(false);
+  const longPressStartPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const prevRenderState = useRef({
     containerLeft: 0,
@@ -1108,8 +1121,63 @@ export default function Editor({
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if ((e.target as HTMLElement).closest('[data-split-divider]')) return;
+
+      if (e.pointerType === 'pen') {
+        lastPenSeenAtRef.current = Date.now();
+      } else if (e.pointerType === 'touch' && (isBrushActive || isMasking || isAiEditing)) {
+        if (Date.now() - lastPenSeenAtRef.current < 500) {
+          return;
+        }
+      }
+
       wasPanningDisabledOnDown.current = isPanningDisabled;
       suppressContextMenuRef.current = false;
+
+      if (e.pointerType === 'touch') {
+        if (!multiTapRef.current) {
+          const startPos = new Map<number, { x: number; y: number }>();
+          startPos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          multiTapRef.current = {
+            maxFingers: 1,
+            startTime: Date.now(),
+            maxDelta: 0,
+            startPos,
+          };
+        } else {
+          multiTapRef.current.startPos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          multiTapRef.current.maxFingers = Math.max(
+            multiTapRef.current.maxFingers,
+            activePointers.current.size + 1,
+          );
+        }
+
+        if (longPressTimerRef.current !== null) {
+          window.clearTimeout(longPressTimerRef.current);
+          longPressTimerRef.current = null;
+        }
+        const canStartLongPress =
+          activePointers.current.size === 0 &&
+          !isBrushActive &&
+          !isCropping &&
+          !isStraightenActive &&
+          !isWbPickerActive &&
+          !isRelightPickerActive &&
+          !isMixerPickerActive &&
+          !isKeyPickerActive;
+        if (canStartLongPress) {
+          longPressStartPosRef.current = { x: e.clientX, y: e.clientY };
+          longPressTimerRef.current = window.setTimeout(() => {
+            longPressTimerRef.current = null;
+            if (activePointers.current.size === 1 && !longPressHoldingCompareRef.current) {
+              longPressHoldingCompareRef.current = true;
+              setEditor({ showOriginal: true });
+              hapticTick();
+            }
+          }, 450);
+        } else {
+          longPressStartPosRef.current = null;
+        }
+      }
 
       const isCropHandle = isCropping && e.button === 0 && !!(e.target as HTMLElement).closest('[data-ord]');
       cropResizeStartRef.current = isCropHandle ? lastValidCropRef.current : null;
@@ -1166,7 +1234,12 @@ export default function Editor({
 
       const isMiddleClick = e.pointerType === 'mouse' && e.button === 1;
 
-      if (isPanningDisabled && !isMiddleClick) return;
+      if (isPanningDisabled && !isMiddleClick) {
+        if (e.pointerType === 'touch') {
+          activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        }
+        return;
+      }
 
       if (isMiddleClick) {
         isMiddleMousePanning.current = true;
@@ -1193,7 +1266,20 @@ export default function Editor({
 
       if (e.pointerType === 'mouse') e.currentTarget.setPointerCapture(e.pointerId);
     },
-    [isPanningDisabled, isBrushActive, isCropping, getEffectiveCrop],
+    [
+      isPanningDisabled,
+      isBrushActive,
+      isMasking,
+      isAiEditing,
+      isCropping,
+      isStraightenActive,
+      isWbPickerActive,
+      isRelightPickerActive,
+      isMixerPickerActive,
+      isKeyPickerActive,
+      getEffectiveCrop,
+      setEditor,
+    ],
   );
 
   useEffect(() => {
@@ -1210,6 +1296,30 @@ export default function Editor({
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === 'pen') {
+        lastPenSeenAtRef.current = Date.now();
+      }
+      if (e.pointerType === 'touch') {
+        if (multiTapRef.current) {
+          const sp = multiTapRef.current.startPos.get(e.pointerId);
+          if (sp) {
+            const delta = Math.hypot(e.clientX - sp.x, e.clientY - sp.y);
+            if (delta > multiTapRef.current.maxDelta) multiTapRef.current.maxDelta = delta;
+          }
+        }
+        if (longPressStartPosRef.current && longPressTimerRef.current !== null) {
+          const moved = Math.hypot(
+            e.clientX - longPressStartPosRef.current.x,
+            e.clientY - longPressStartPosRef.current.y,
+          );
+          if (moved > 10) {
+            window.clearTimeout(longPressTimerRef.current);
+            longPressTimerRef.current = null;
+            longPressStartPosRef.current = null;
+          }
+        }
+      }
+
       if (useEditorStore.getState().isMaskControlHovered) {
         setEditor({ isMaskControlHovered: false });
       }
@@ -1323,6 +1433,17 @@ export default function Editor({
 
   const handlePointerUp = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      longPressStartPosRef.current = null;
+      if (longPressHoldingCompareRef.current) {
+        longPressHoldingCompareRef.current = false;
+        setEditor({ showOriginal: false });
+        mouseDownPos.current = null;
+      }
+
       if (straightenDragStartRef.current) {
         if (isStraightenDraggingRef.current && straightenDragCurrentRef.current) {
           const correction = calculateStraightenAngle(
@@ -1366,6 +1487,23 @@ export default function Editor({
         lastPanPos.current = { x: pts[0].x, y: pts[0].y };
         lastPinch.current = null;
       } else if (activePointers.current.size === 0) {
+        if (e.pointerType === 'touch' && multiTapRef.current) {
+          const tap = multiTapRef.current;
+          multiTapRef.current = null;
+          const elapsed = Date.now() - tap.startTime;
+          if (elapsed < 260 && tap.maxDelta < 14 && tap.maxFingers >= 2) {
+            if (tap.maxFingers === 2) {
+              editHistoryRef.current.undo();
+              hapticTick();
+            } else if (tap.maxFingers >= 3) {
+              editHistoryRef.current.redo();
+              hapticTick();
+            }
+          }
+        } else if (e.pointerType === 'touch') {
+          multiTapRef.current = null;
+        }
+
         lastPanPos.current = null;
         lastPinch.current = null;
         setIsPanningState(false);
@@ -1394,7 +1532,7 @@ export default function Editor({
         }
       }
     },
-    [getTransformBounds, startPhysicsLoop, handleStraighten],
+    [getTransformBounds, startPhysicsLoop, handleStraighten, setEditor],
   );
 
   const handleContextMenu = useCallback(
@@ -1422,12 +1560,13 @@ export default function Editor({
         e.metaKey ||
         straightenDragLine ||
         isStraightenDraggingRef.current ||
+        longPressHoldingCompareRef.current ||
         (e.target as HTMLElement).closest('[data-split-divider]')
       )
         return;
       if (isPanningDisabled || wasPanningDisabledOnDown.current) return;
 
-      if (mouseDownPos.current && movedBeyondClick(mouseDownPos.current, e.clientX, e.clientY)) return;
+      if (!mouseDownPos.current || movedBeyondClick(mouseDownPos.current, e.clientX, e.clientY)) return;
 
       const currentScale = transformStateRef.current.scale;
 

@@ -1,7 +1,7 @@
-#[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
+#[cfg(not(any(target_os = "android", all(target_os = "windows", target_arch = "aarch64"))))]
 use mimalloc::MiMalloc;
 
-#[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
+#[cfg(not(any(target_os = "android", all(target_os = "windows", target_arch = "aarch64"))))]
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
 
@@ -680,6 +680,7 @@ pub fn run() {
             platform::viewer_window::release_viewer_video,
             render::commands::sample_preview_area,
             platform::android::resolve_android_content_uri_name,
+            platform::android::list_android_storage_roots,
             render::cache_utils::clear_session_caches,
             render::cache_utils::clear_image_caches,
             app::settings::load_settings,

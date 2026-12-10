@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import CommunityPage from '../panel/CommunityPage';
 import MainLibrary from '../panel/MainLibrary';
 import BottomBar from '../panel/BottomBar';
+import MobileLibraryBar from '../mobile/MobileLibraryBar';
 
 import { useUIStore } from '../../store/useUIStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
@@ -42,6 +43,8 @@ interface LibraryViewProps {
   handleCopyAdjustments: () => void;
   handlePasteAdjustments: () => void;
   handleResetAdjustments: () => void;
+  handleDeleteSelected?: () => void;
+  onOpenSourcesDrawer?: () => void;
   requestThumbnails: any;
 }
 
@@ -71,6 +74,8 @@ export default function LibraryView({
   handleCopyAdjustments,
   handlePasteAdjustments,
   handleResetAdjustments,
+  handleDeleteSelected,
+  onOpenSourcesDrawer,
   requestThumbnails,
 }: LibraryViewProps) {
   const { activeView, setUI } = useUIStore(
@@ -126,10 +131,22 @@ export default function LibraryView({
     [handleImportClick, currentFolderPath],
   );
   const handleNavigateToCommunity = useCallback(() => setUI({ activeView: 'community' }), [setUI]);
+  const showMobileBar = activeView !== 'community' && (isAndroid || layoutMode !== 'full') && rootPaths.length > 0;
 
   return (
     <div className="flex flex-row grow h-full min-h-0">
       <div className="flex-1 flex flex-col min-w-0 gap-2">
+        {showMobileBar && onOpenSourcesDrawer && (
+          <MobileLibraryBar
+            isAndroid={isAndroid}
+            onOpenSourcesDrawer={onOpenSourcesDrawer}
+            onOpenFolder={handleOpenFolder}
+            onExportSelected={() =>
+              setUI((state) => ({ isLibraryExportPanelVisible: !state.isLibraryExportPanelVisible }))
+            }
+            onDeleteSelected={handleDeleteSelected}
+          />
+        )}
         {activeView === 'community' ? (
           <CommunityPage
             onBackToLibrary={() => setUI({ activeView: 'library' })}

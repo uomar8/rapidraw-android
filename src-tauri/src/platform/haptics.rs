@@ -26,6 +26,11 @@ pub fn haptic(app_handle: tauri::AppHandle, kind: HapticKind) {
             );
         });
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "android")]
+    {
+        let _ = app_handle;
+        crate::platform::android::perform_android_haptic(kind);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "android")))]
     let _ = (app_handle, kind);
 }

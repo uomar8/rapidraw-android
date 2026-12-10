@@ -13,16 +13,37 @@ val tauriProperties = Properties().apply {
     }
 }
 
+val versionFile = file("../../../../VERSION")
+val resolvedVersionName = if (versionFile.exists()) {
+    versionFile.readText().trim().ifEmpty { "0.0.1" }
+} else {
+    tauriProperties.getProperty("tauri.android.versionName", "0.0.1")
+}
+val versionParts = resolvedVersionName.split('.').map { it.toIntOrNull() ?: 0 }
+val resolvedVersionCode = maxOf(
+    1,
+    (versionParts.getOrElse(0) { 0 } * 10000) +
+        (versionParts.getOrElse(1) { 0 } * 100) +
+        versionParts.getOrElse(2) { 0 },
+)
+
 android {
-    compileSdk = 36
+    compileSdk = 37
     namespace = "io.github.CyberTimon.RapidRAW"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "io.github.CyberTimon.RapidRAW"
-        minSdk = 24
-        targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        minSdk = 36
+        targetSdk = 37
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode")?.toIntOrNull()
+            ?.takeIf { it > 1 } ?: resolvedVersionCode
+        versionName = resolvedVersionName
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
     }
 
     signingConfigs {
@@ -31,7 +52,7 @@ android {
             if (keystorePropertiesFile.exists()) {
                 val keystoreProperties = Properties()
                 keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
-                
+
                 keyAlias = keystoreProperties["keyAlias"] as String
                 keyPassword = keystoreProperties["password"] as String
                 storeFile = file(keystoreProperties["storeFile"] as String)
@@ -46,7 +67,7 @@ android {
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
-            packaging {                
+            packaging {
                 jniLibs.keepDebugSymbols.add("*/arm64-v8a/*.so")
                 jniLibs.keepDebugSymbols.add("*/armeabi-v7a/*.so")
                 jniLibs.keepDebugSymbols.add("*/x86/*.so")
@@ -54,8 +75,10 @@ android {
             }
         }
         getByName("release") {
-            signingConfig = signingConfigs.getByName("release")
-            
+            if (rootProject.file("keystore.properties").exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+
             isMinifyEnabled = true
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }
@@ -114,4 +137,6 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")
 }
 
-apply(from = "tauri.build.gradle.kts")
+if (file("tauri.build.gradle.kts").exists()) {
+    apply(from = "tauri.build.gradle.kts")
+}

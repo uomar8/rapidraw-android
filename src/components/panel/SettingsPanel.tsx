@@ -26,7 +26,15 @@ import {
   MousePointerClick,
   ArrowBigUp,
   RotateCcw,
+  FileText,
+  ShieldCheck,
 } from 'lucide-react';
+import {
+  getAndroidVersionLabel,
+  hasAllFilesAccess,
+  openAndroidLogs,
+  requestAllFilesAccess,
+} from '../../utils/androidBridge';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { relaunch } from '@tauri-apps/plugin-process';
@@ -754,7 +762,7 @@ export default function SettingsPanel({
     highResZoomMultiplier: appSettings?.highResZoomMultiplier || 1.0,
     useFullDpiRendering: appSettings?.useFullDpiRendering ?? false,
     useWgpuRenderer:
-      appSettings?.useWgpuRenderer ?? (osPlatform === 'linux' || osPlatform === 'android' ? false : true),
+      appSettings?.useWgpuRenderer ?? (osPlatform === 'linux' ? false : true),
     thumbnailWorkerThreads: appSettings?.thumbnailWorkerThreads ?? 4,
     imageCacheSize: appSettings?.imageCacheSize ?? 5,
     rawPreprocessingColorNr: appSettings?.rawPreprocessingColorNr ?? 0.5,
@@ -888,7 +896,7 @@ export default function SettingsPanel({
       highResZoomMultiplier: appSettings?.highResZoomMultiplier || 1.0,
       useFullDpiRendering: appSettings?.useFullDpiRendering ?? false,
       useWgpuRenderer:
-        appSettings?.useWgpuRenderer ?? (osPlatform === 'linux' || osPlatform === 'android' ? false : true),
+        appSettings?.useWgpuRenderer ?? (osPlatform === 'linux' ? false : true),
       thumbnailWorkerThreads: appSettings?.thumbnailWorkerThreads ?? 4,
       imageCacheSize: appSettings?.imageCacheSize ?? 5,
       rawPreprocessingColorNr: appSettings?.rawPreprocessingColorNr ?? 0.5,
@@ -1135,6 +1143,43 @@ export default function SettingsPanel({
                 >
                   <SettingsSection title={t('settings.general.title')}>
                     <div className="space-y-8">
+                      {osPlatform === 'android' && (
+                        <div className="p-4 rounded-xl bg-bg-primary/60 border border-border-color/40 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-text-primary flex items-center gap-2">
+                                <ShieldCheck size={16} className="text-accent shrink-0" />
+                                <span>Android Storage & Diagnostics</span>
+                              </div>
+                              <div className="text-xs text-text-secondary mt-0.5">
+                                {hasAllFilesAccess()
+                                  ? 'All-Files storage permission granted (RAW/SD/USB access active).'
+                                  : 'All-Files storage permission not granted yet.'}{' '}
+                                {getAndroidVersionLabel() && `(${getAndroidVersionLabel()})`}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              {!hasAllFilesAccess() && (
+                                <Button
+                                  className="min-h-[40px] px-3 text-xs"
+                                  onClick={() => requestAllFilesAccess()}
+                                >
+                                  Grant Storage Access
+                                </Button>
+                              )}
+                              <Button
+                                variant="ghost"
+                                className="min-h-[40px] px-3 text-xs flex items-center gap-1.5"
+                                onClick={() => openAndroidLogs()}
+                              >
+                                <FileText size={14} />
+                                <span>Open Logs</span>
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
                       <SettingItem label={t('settings.general.theme')} description={t('settings.general.themeDesc')}>
                         <Dropdown
                           onChange={(value: any) => onSettingsChange({ ...appSettings, theme: value })}
@@ -1424,9 +1469,9 @@ export default function SettingsPanel({
                                 label={t('settings.processing.ai.connector.address')}
                                 description={t('settings.processing.ai.connector.addressDesc')}
                               >
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <Input
-                                    className="grow"
+                                    className="min-w-0 flex-1 basis-48"
                                     id="ai-connector-address"
                                     onBlur={() =>
                                       onSettingsChange({ ...appSettings, aiConnectorAddress: aiConnectorAddress })
@@ -1439,7 +1484,7 @@ export default function SettingsPanel({
                                     bgClassName="bg-bg-primary"
                                   />
                                   <Button
-                                    className="w-32"
+                                    className="w-32 shrink-0"
                                     disabled={testStatus.testing || !aiConnectorAddress}
                                     onClick={handleTestConnection}
                                   >
@@ -2015,7 +2060,9 @@ export default function SettingsPanel({
                         description={t('settings.processing.wgpuDesc')}
                         status={
                           osPlatform === 'android'
-                            ? t('settings.processing.wgpuDescAndroid')
+                            ? isWgpuSupported
+                              ? 'Vulkan SurfaceView renderer enabled for GPU preview.'
+                              : t('settings.processing.wgpuDescAndroid')
                             : osPlatform === 'linux'
                               ? isWgpuSupported
                                 ? t('settings.processing.wgpuDescLinuxExperimental')
@@ -2025,7 +2072,7 @@ export default function SettingsPanel({
                       >
                         <Switch
                           checked={processingSettings.useWgpuRenderer}
-                          disabled={osPlatform === 'android' || !isWgpuSupported}
+                          disabled={!isWgpuSupported}
                           id="wgpu-renderer-toggle"
                           onChange={(checked) => handleProcessingSettingChange('useWgpuRenderer', checked)}
                         />

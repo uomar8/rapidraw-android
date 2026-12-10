@@ -5,7 +5,7 @@ import { useEditorStore } from '../../store/useEditorStore';
 import { SPEED_EDIT_ADJUSTMENTS } from '../../utils/adjustments';
 import { SpeedEditTarget } from '../../types/editor';
 import { FINE_ADJUSTMENT_MULTIPLIER, hasFineAdjustmentModifier } from '../../utils/fineAdjustment';
-import { detentHaptic } from '../../utils/haptics';
+import { detentHaptic, hapticTick } from '../../utils/haptics';
 import { useSliderResetResolver } from '../../context/SliderResetContext';
 import { useLiveValues, useSliderKeyframe } from '../../context/SliderKeyframeContext';
 
@@ -56,8 +56,8 @@ interface SliderProps {
 }
 
 const DOUBLE_CLICK_THRESHOLD_MS = 150;
-const TOUCH_DRAG_THRESHOLD_PX = 10;
-const TOUCH_THUMB_HIT_RADIUS_PX = 24;
+const TOUCH_DRAG_THRESHOLD_PX = 8;
+const TOUCH_THUMB_HIT_RADIUS_PX = 36;
 
 const getFraction = (value: number, min: number, max: number) => (max !== min ? (value - min) / (max - min) : 0);
 
@@ -121,6 +121,7 @@ const Slider = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
   const lastUpTime = useRef(0);
+  const lastTouchTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const lastPointerXRef = useRef<number>(0);
   const accumulatedValueRef = useRef<number>(0);
   const pendingTouchRef = useRef<{
@@ -537,6 +538,7 @@ const Slider = ({
 
     if (Math.abs(touch.clientX - thumbX) > TOUCH_THUMB_HIT_RADIUS_PX) {
       pendingTouchRef.current = null;
+      lastTouchTapRef.current = { time: Date.now(), x: touch.clientX, y: touch.clientY };
       return;
     }
 
@@ -581,6 +583,7 @@ const Slider = ({
     lastPointerXRef.current = touch.clientX;
     lastEmittedValueRef.current = snappedValue;
     pendingTouchRef.current = null;
+    lastTouchTapRef.current = null;
 
     if (e.cancelable) {
       e.preventDefault();
@@ -592,9 +595,32 @@ const Slider = ({
     onChange({ target: { value: snappedValue } });
   };
 
-  const handleTouchEnd = () => {
+  const handleTouchEnd = (e: React.TouchEvent<HTMLInputElement>) => {
+    const pending = pendingTouchRef.current;
     pendingTouchRef.current = null;
     suppressTouchChangeRef.current = false;
+
+    const changed = e.changedTouches?.[0];
+    const now = Date.now();
+    if (!isDragging && changed) {
+      const moved = pending
+        ? Math.hypot(changed.clientX - pending.startX, changed.clientY - pending.startY)
+        : lastTouchTapRef.current
+          ? Math.hypot(changed.clientX - lastTouchTapRef.current.x, changed.clientY - lastTouchTapRef.current.y)
+          : 0;
+      if (moved < TOUCH_DRAG_THRESHOLD_PX) {
+        const prev = lastTouchTapRef.current;
+        if (prev && now - prev.time > 20 && now - prev.time < 300) {
+          lastTouchTapRef.current = null;
+          hapticTick();
+          handleReset();
+          return;
+        }
+        lastTouchTapRef.current = { time: now, x: changed.clientX, y: changed.clientY };
+      } else {
+        lastTouchTapRef.current = null;
+      }
+    }
   };
 
   const handleValueClick = () => {
@@ -782,7 +808,7 @@ const Slider = ({
         ))}
         <input
           ref={rangeInputRef}
-          className={`absolute top-1/2 left-0 w-full h-7 -translate-y-1/2 appearance-none bg-transparent cursor-pointer m-0 p-0 slider-input z-10 ${
+          className={`absolute top-1/2 left-0 w-full h-7 [@media(pointer:coarse)]:h-11 -translate-y-1/2 appearance-none bg-transparent cursor-pointer m-0 p-0 slider-input z-10 ${
             isDragging ? 'slider-thumb-active' : ''
           } ${disabled ? 'cursor-not-allowed' : ''}`}
           style={{ margin: 0, touchAction: isDragging ? 'none' : 'pan-y' }}

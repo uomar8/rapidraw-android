@@ -468,6 +468,7 @@ export interface UIState {
   isLayoutReady: boolean;
   uiVisibility: UiVisibility;
   isLibraryExportPanelVisible: boolean;
+  isMobileSourcesDrawerOpen: boolean;
   isSettingsOpen: boolean;
   settingsCategory: string | null;
   workspaceMode: WorkspaceMode;
@@ -557,6 +558,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   isLayoutReady: false,
   uiVisibility: { filmstrip: true, leftPanel: true, rightPanel: true, quickFilter: false },
   isLibraryExportPanelVisible: false,
+  isMobileSourcesDrawerOpen: false,
   isSettingsOpen: false,
   settingsCategory: null,
   workspaceMode: 'photo',

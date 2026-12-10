@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { save, open } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
-import { FileInput, ChevronDown, ChevronLeft, ChevronRight, Film, Settings } from 'lucide-react';
+import { FileInput, ChevronDown, ChevronLeft, ChevronRight, Film, Settings, Share2 } from 'lucide-react';
+import { AndroidStorageRoot, listAndroidStorageRoots, shareAndroidFile } from '../../../utils/androidBridge';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
@@ -284,7 +285,14 @@ export default function ExportPanel({
         ? t('export.file.hdrPreviewOff')
         : null;
   const isAndroid = osPlatform === 'android';
-  const canExportToImmich = useImmichExportAvailable() && !isAndroid;
+  const [androidRoots, setAndroidRoots] = useState<AndroidStorageRoot[]>([]);
+  const [androidCustomFolder, setAndroidCustomFolder] = useState<string>('');
+  const [androidLastExportedPath, setAndroidLastExportedPath] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isAndroid) return;
+    listAndroidStorageRoots().then(setAndroidRoots).catch(() => {});
+  }, [isAndroid]);
+  const canExportToImmich = useImmichExportAvailable();
   const usableDestination = (type: string) => (type === 'immich' && !canExportToImmich ? 'customFolder' : type);
   const destination = usableDestination(destinationType);
   const videoOutput = useVideoExportStore(useShallow(videoOutputOf));
@@ -476,6 +484,21 @@ export default function ExportPanel({
               className="w-full"
             />
 
+            {isAndroid && output.destination === 'customFolder' && source !== 'project' && (
+              <div className="space-y-1.5">
+                <Dropdown
+                  options={[
+                    { label: 'Gallery (Pictures/RapidRAW)', value: '' },
+                    ...androidRoots.map((r) => ({ label: `${r.name} (${r.path})`, value: r.path })),
+                  ]}
+                  value={androidCustomFolder}
+                  onChange={(val) => setAndroidCustomFolder(String(val || ''))}
+                  disabled={disabled}
+                  className="w-full"
+                />
+              </div>
+            )}
+
             {output.destination === 'immich' && (
               <ImmichExportOptions disabled={disabled} showOriginal={source === 'photos'} />
             )}
@@ -529,6 +552,7 @@ export default function ExportPanel({
   const handleExport = async () => {
     if (numImages === 0 || isExporting) return;
 
+    const useAndroidGallery = isAndroid && destination === 'customFolder' && !androidCustomFolder;
     const exportSettings: ExportSettings = {
       filenameTemplate,
       jpegQuality,
@@ -541,7 +565,7 @@ export default function ExportPanel({
       preserveFolders,
       destinationType: destination,
       subfolder,
-      onConflict: isAndroid ? ConflictAction.CreateUnique : onConflict,
+      onConflict: useAndroidGallery ? ConflictAction.CreateUnique : onConflict,
       resize: enableResize ? { mode: resizeMode, value: resizeValue, dontEnlarge } : null,
       border: borderSettings,
       pad: padSettings,
@@ -558,7 +582,8 @@ export default function ExportPanel({
       let outputFolderOrFile = '';
       const isOriginalFolder = destination === 'originalFolder';
       const isImmich = destination === 'immich';
-      const shouldChooseOutputFile = numImages === 1 && !preserveFolders && !isOriginalFolder && !isImmich;
+      const shouldChooseOutputFile =
+        numImages === 1 && !preserveFolders && !isOriginalFolder && !isImmich && (!isAndroid || !androidCustomFolder);
 
       if (isImmich) {
         exportSettings.preserveFolders = false;
@@ -568,6 +593,16 @@ export default function ExportPanel({
         outputFolderOrFile = await prepareImmichExport(immichExport.album, immichExport.withOriginal);
       } else if (isOriginalFolder) {
         outputFolderOrFile = 'originalFolderDummy';
+      } else if (isAndroid && androidCustomFolder) {
+        if (numImages === 1 && !preserveFolders) {
+          const suggestedName = await invoke<string>(Invokes.ResolveExportFileStem, {
+            path: pathsToExport[0],
+            filenameTemplate,
+          });
+          outputFolderOrFile = `${androidCustomFolder}/${suggestedName}.${selectedFormat.extensions[0]}`;
+        } else {
+          outputFolderOrFile = androidCustomFolder;
+        }
       } else if (shouldChooseOutputFile) {
         exportSettings.onConflict = ConflictAction.Overwrite;
         const suggestedName = await invoke<string>(Invokes.ResolveExportFileStem, {
@@ -600,6 +635,11 @@ export default function ExportPanel({
       }
 
       if (isAndroid || outputFolderOrFile) {
+        const isExplicit =
+          isAndroid && androidCustomFolder ? numImages === 1 && !preserveFolders : shouldChooseOutputFile;
+        setAndroidLastExportedPath(
+          isAndroid && isExplicit && outputFolderOrFile.startsWith('/') ? outputFolderOrFile : null,
+        );
         if (!isAndroid) {
           rememberExport(
             isOriginalFolder || isImmich
@@ -614,7 +654,7 @@ export default function ExportPanel({
         }
 
         setExportState({
-          destination: isOriginalFolder || isImmich || isAndroid ? null : outputFolderOrFile,
+          destination: isOriginalFolder || isImmich || (isAndroid && !androidCustomFolder) ? null : outputFolderOrFile,
           isOriginalFolder,
           errorMessage: '',
           progress: { current: 0, total: numImages },
@@ -625,7 +665,7 @@ export default function ExportPanel({
         await invoke(Invokes.ExportImages, {
           paths: pathsToExport,
           outputFolderOrFile: outputFolderOrFile,
-          isExplicitFilePath: shouldChooseOutputFile,
+          isExplicitFilePath: isExplicit,
           baseOriginFolders: rootPaths,
           exportSettings,
           outputFormat: selectedFormat.extensions[0],
@@ -1053,7 +1093,7 @@ export default function ExportPanel({
                             />
                           </div>
                         )}
-                        {!isAndroid && destination !== 'immich' && (
+                        {destination !== 'immich' && (!isAndroid || destination === 'originalFolder' || !!androidCustomFolder) && (
                           <div className={isExporting ? 'opacity-50 pointer-events-none' : ''}>
                             <Text variant={TextVariants.label} className="mb-1">
                               {t('export.conflict.label')}
@@ -1194,6 +1234,16 @@ export default function ExportPanel({
           onExport={handleExport}
           onCancel={handleCancel}
         />
+        {isAndroid && status === Status.Success && androidLastExportedPath && (
+          <button
+            type="button"
+            onClick={() => shareAndroidFile(androidLastExportedPath)}
+            className="w-full min-h-[44px] px-3 rounded-lg bg-surface hover:bg-card-active text-text-primary text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+          >
+            <Share2 size={15} />
+            <span>Share Exported Image</span>
+          </button>
+        )}
       </div>
     </div>
   );

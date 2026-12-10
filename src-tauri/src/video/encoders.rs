@@ -10,7 +10,14 @@ use crate::video::libav::encode::{AudioSettings, ColorTags, VideoSettings};
 
 const PROBE_SIZE: (u32, u32) = (256, 256);
 const SVT_MAX_RATE: u64 = 100_000_000;
-const HARDWARE_SUFFIXES: [&str; 5] = ["_nvenc", "_qsv", "_amf", "_vaapi", "_videotoolbox"];
+const HARDWARE_SUFFIXES: [&str; 6] = [
+    "_nvenc",
+    "_qsv",
+    "_amf",
+    "_vaapi",
+    "_videotoolbox",
+    "_mediacodec",
+];
 const HARDWARE_MEDIA_FOUNDATION: bool = cfg!(all(windows, target_arch = "aarch64"));
 const AUDIO_TOOLBOX_AAC: AudioSettings = AudioSettings {
     encoder: "aac_at",
@@ -26,6 +33,7 @@ const CANDIDATES: [(Codec, &[&str]); 5] = [
             "h264_amf",
             "h264_vaapi",
             "h264_videotoolbox",
+            "h264_mediacodec",
             "libx264",
             "h264_mf",
             "libopenh264",
@@ -39,6 +47,7 @@ const CANDIDATES: [(Codec, &[&str]); 5] = [
             "hevc_amf",
             "hevc_vaapi",
             "hevc_videotoolbox",
+            "hevc_mediacodec",
             "libx265",
             "hevc_mf",
             "libkvazaar",
@@ -46,10 +55,17 @@ const CANDIDATES: [(Codec, &[&str]); 5] = [
     ),
     (
         Codec::Av1,
-        &["av1_nvenc", "av1_qsv", "av1_amf", "av1_vaapi", "libsvtav1"],
+        &[
+            "av1_nvenc",
+            "av1_qsv",
+            "av1_amf",
+            "av1_vaapi",
+            "av1_mediacodec",
+            "libsvtav1",
+        ],
     ),
     (Codec::ProRes, &["prores_videotoolbox", "prores_ks"]),
-    (Codec::Vp9, &["libvpx-vp9"]),
+    (Codec::Vp9, &["vp9_mediacodec", "libvpx-vp9"]),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -427,6 +443,13 @@ pub fn video_settings(
             options.push(
                 target.unwrap_or_else(|| option("b", bit_rate(info.codec, level, fps, size))),
             );
+        }
+        _ if encoder.ends_with("_mediacodec") => {
+            options.extend([
+                option("ndk_codec", "1"),
+                option("bitrate_mode", "vbr"),
+                target.unwrap_or_else(|| option("b", bit_rate(info.codec, level, fps, size))),
+            ]);
         }
         _ => {}
     }

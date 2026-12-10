@@ -56,17 +56,47 @@ const CLEAN_ALONE: i32 = 2;
 const TRUST_RADIUS: i32 = 2;
 const MEASURED_SHARE: f32 = 0.5;
 
-fn load_r(t: texture_2d<f32>, p: vec2<i32>) -> f32 {
-    let last = vec2<i32>(textureDimensions(t)) - vec2<i32>(1);
-    return textureLoad(t, clamp(p, vec2<i32>(0), last), 0).r;
+fn load_r_t0(p: vec2<i32>) -> f32 {
+    let last = vec2<i32>(textureDimensions(t0)) - vec2<i32>(1);
+    return textureLoad(t0, clamp(p, vec2<i32>(0), last), 0).r;
 }
 
-fn bilinear(t: texture_2d<f32>, f: vec2<f32>) -> vec4<f32> {
-    return tap_sample(t, tap_from(f, textureDimensions(t)));
+fn load_r_t1(p: vec2<i32>) -> f32 {
+    let last = vec2<i32>(textureDimensions(t1)) - vec2<i32>(1);
+    return textureLoad(t1, clamp(p, vec2<i32>(0), last), 0).r;
 }
 
-fn luma_at(t: texture_2d<f32>, f: vec2<f32>) -> f32 {
-    return plain_luma(bilinear(t, f).rgb);
+fn load_r_t2(p: vec2<i32>) -> f32 {
+    let last = vec2<i32>(textureDimensions(t2)) - vec2<i32>(1);
+    return textureLoad(t2, clamp(p, vec2<i32>(0), last), 0).r;
+}
+
+fn bilinear_t0(f: vec2<f32>) -> vec4<f32> {
+    return tap_sample_t0(tap_from(f, textureDimensions(t0)));
+}
+
+fn bilinear_t1(f: vec2<f32>) -> vec4<f32> {
+    return tap_sample_t1(tap_from(f, textureDimensions(t1)));
+}
+
+fn bilinear_t2(f: vec2<f32>) -> vec4<f32> {
+    return tap_sample_t2(tap_from(f, textureDimensions(t2)));
+}
+
+fn bilinear_t3(f: vec2<f32>) -> vec4<f32> {
+    return tap_sample_t3(tap_from(f, textureDimensions(t3)));
+}
+
+fn bilinear_t4(f: vec2<f32>) -> vec4<f32> {
+    return tap_sample_t4(tap_from(f, textureDimensions(t4)));
+}
+
+fn luma_at_t1(f: vec2<f32>) -> f32 {
+    return plain_luma(bilinear_t1(f).rgb);
+}
+
+fn luma_at_t2(f: vec2<f32>) -> f32 {
+    return plain_luma(bilinear_t2(f).rgb);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -95,7 +125,7 @@ fn fl_down(@builtin(global_invocation_id) id: vec3<u32>) {
     var sum = 0.0;
     for (var j = 0; j < 4; j++) {
         for (var i = 0; i < 4; i++) {
-            sum += weights[i] * weights[j] * load_r(t0, base + vec2<i32>(i, j));
+            sum += weights[i] * weights[j] * load_r_t0(base + vec2<i32>(i, j));
         }
     }
     textureStore(out_r32, id.xy, vec4<f32>(sum / 64.0, 0.0, 0.0, 0.0));
@@ -105,24 +135,68 @@ fn fl_down(@builtin(global_invocation_id) id: vec3<u32>) {
 fn fl_grad(@builtin(global_invocation_id) id: vec3<u32>) {
     if (outside(id)) { return; }
     let p = vec2<i32>(id.xy);
-    let gx = 0.5 * (load_r(t0, p + vec2<i32>(1, 0)) - load_r(t0, p - vec2<i32>(1, 0)));
-    let gy = 0.5 * (load_r(t0, p + vec2<i32>(0, 1)) - load_r(t0, p - vec2<i32>(0, 1)));
-    textureStore(out_f32, id.xy, vec4<f32>(load_r(t0, p), gx, gy, 0.0));
+    let gx = 0.5 * (load_r_t0(p + vec2<i32>(1, 0)) - load_r_t0(p - vec2<i32>(1, 0)));
+    let gy = 0.5 * (load_r_t0(p + vec2<i32>(0, 1)) - load_r_t0(p - vec2<i32>(0, 1)));
+    textureStore(out_f32, id.xy, vec4<f32>(load_r_t0(p), gx, gy, 0.0));
 }
 
 fn patch_origin(index: vec2<u32>, size: vec2<u32>, stride: i32) -> vec2<i32> {
     return clamp(vec2<i32>(index) * stride, vec2<i32>(0), max(vec2<i32>(size) - vec2<i32>(PATCH), vec2<i32>(0)));
 }
 
-fn half_bilinear(t: texture_2d<f32>, f: vec2<f32>, upper: bool) -> vec4<f32> {
-    let dims = textureDimensions(t);
+fn half_bilinear_t0(f: vec2<f32>, upper: bool) -> vec4<f32> {
+    let dims = textureDimensions(t0);
     let half = dims.x / 2u;
     var tap = tap_from(f, vec2<u32>(half, dims.y));
     if (upper) {
         tap.p00.x += i32(half);
         tap.p11.x += i32(half);
     }
-    return tap_sample(t, tap);
+    return tap_sample_t0(tap);
+}
+
+fn half_bilinear_t1(f: vec2<f32>, upper: bool) -> vec4<f32> {
+    let dims = textureDimensions(t1);
+    let half = dims.x / 2u;
+    var tap = tap_from(f, vec2<u32>(half, dims.y));
+    if (upper) {
+        tap.p00.x += i32(half);
+        tap.p11.x += i32(half);
+    }
+    return tap_sample_t1(tap);
+}
+
+fn half_bilinear_t2(f: vec2<f32>, upper: bool) -> vec4<f32> {
+    let dims = textureDimensions(t2);
+    let half = dims.x / 2u;
+    var tap = tap_from(f, vec2<u32>(half, dims.y));
+    if (upper) {
+        tap.p00.x += i32(half);
+        tap.p11.x += i32(half);
+    }
+    return tap_sample_t2(tap);
+}
+
+fn half_bilinear_t3(f: vec2<f32>, upper: bool) -> vec4<f32> {
+    let dims = textureDimensions(t3);
+    let half = dims.x / 2u;
+    var tap = tap_from(f, vec2<u32>(half, dims.y));
+    if (upper) {
+        tap.p00.x += i32(half);
+        tap.p11.x += i32(half);
+    }
+    return tap_sample_t3(tap);
+}
+
+fn half_bilinear_t4(f: vec2<f32>, upper: bool) -> vec4<f32> {
+    let dims = textureDimensions(t4);
+    let half = dims.x / 2u;
+    var tap = tap_from(f, vec2<u32>(half, dims.y));
+    if (upper) {
+        tap.p00.x += i32(half);
+        tap.p11.x += i32(half);
+    }
+    return tap_sample_t4(tap);
 }
 
 var<workgroup> sums: array<vec4<f32>, 64>;
@@ -159,7 +233,7 @@ fn fl_patch(
     }
     var initial = vec2<f32>(0.0);
     if (params.modes.x != 0u) {
-        initial = 2.0 * half_bilinear(t4, (vec2<f32>(origin) + 0.5 * f32(PATCH)) * 0.5 - 0.5, backward).xy;
+        initial = 2.0 * half_bilinear_t4((vec2<f32>(origin) + 0.5 * f32(PATCH)) * 0.5 - 0.5, backward).xy;
     }
 
     let n = f32(PATCH * PATCH);
@@ -181,9 +255,9 @@ fn fl_patch(
         for (var k = 0; k < iterations; k++) {
             var w = 0.0;
             if (backward) {
-                w = bilinear(t3, vec2<f32>(q) + u).x;
+                w = bilinear_t3(vec2<f32>(q) + u).x;
             } else {
-                w = bilinear(t1, vec2<f32>(q) + u).x;
+                w = bilinear_t1(vec2<f32>(q) + u).x;
             }
             let s = workgroup_sum(local, vec4<f32>(t.yz * w, w, 0.0));
             let b = s.xy - gi0 - (s.z / n - mean0) * gsum;
@@ -202,7 +276,7 @@ fn fl_patch(
     }
 }
 
-fn dense_sum(warped: texture_2d<f32>, p: vec2<i32>, i0: f32, column: i32) -> vec3<f32> {
+fn dense_sum_t1(p: vec2<i32>, i0: f32, column: i32) -> vec3<f32> {
     let size = textureDimensions(t0);
     let grid = vec2<i32>(textureDimensions(t4));
     let stride = i32(params.grid.radius);
@@ -218,7 +292,30 @@ fn dense_sum(warped: texture_2d<f32>, p: vec2<i32>, i0: f32, column: i32) -> vec
             if (ox > p.x) { break; }
             if (p.x >= ox + PATCH) { continue; }
             let u = textureLoad(t4, vec2<i32>(x + column, y), 0).xy;
-            let w = 1.0 / max(abs(bilinear(warped, vec2<f32>(p) + u).x - i0), DENSE_FLOOR);
+            let w = 1.0 / max(abs(bilinear_t1(vec2<f32>(p) + u).x - i0), DENSE_FLOOR);
+            acc += vec3<f32>(u * w, w);
+        }
+    }
+    return acc;
+}
+
+fn dense_sum_t3(p: vec2<i32>, i0: f32, column: i32) -> vec3<f32> {
+    let size = textureDimensions(t0);
+    let grid = vec2<i32>(textureDimensions(t4));
+    let stride = i32(params.grid.radius);
+    let low = max(p - vec2<i32>(PATCH) + vec2<i32>(stride), vec2<i32>(0)) / stride;
+    let high = vec2<i32>(grid.x / 2, grid.y) - vec2<i32>(1);
+    var acc = vec3<f32>(0.0);
+    for (var y = low.y; y <= high.y; y++) {
+        let oy = patch_origin(vec2<u32>(0u, u32(y)), size, stride).y;
+        if (oy > p.y) { break; }
+        if (p.y >= oy + PATCH) { continue; }
+        for (var x = low.x; x <= high.x; x++) {
+            let ox = patch_origin(vec2<u32>(u32(x), 0u), size, stride).x;
+            if (ox > p.x) { break; }
+            if (p.x >= ox + PATCH) { continue; }
+            let u = textureLoad(t4, vec2<i32>(x + column, y), 0).xy;
+            let w = 1.0 / max(abs(bilinear_t3(vec2<f32>(p) + u).x - i0), DENSE_FLOOR);
             acc += vec3<f32>(u * w, w);
         }
     }
@@ -233,9 +330,9 @@ fn fl_densify(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = vec2<i32>(i32(id.x - select(0u, width, backward)), i32(id.y));
     var acc = vec3<f32>(0.0);
     if (backward) {
-        acc = dense_sum(t3, p, textureLoad(t2, p, 0).x, i32(textureDimensions(t4).x) / 2);
+        acc = dense_sum_t3(p, textureLoad(t2, p, 0).x, i32(textureDimensions(t4).x) / 2);
     } else {
-        acc = dense_sum(t1, p, textureLoad(t0, p, 0).x, 0);
+        acc = dense_sum_t1(p, textureLoad(t0, p, 0).x, 0);
     }
     textureStore(out_f32, id.xy, vec4<f32>(acc.xy / max(acc.z, 1.0e-6), 0.0, 1.0));
 }
@@ -246,9 +343,14 @@ fn side_weight(flow: vec2<f32>, back: vec2<f32>) -> f32 {
     return 1.0 - smooth_step(bound, 4.0 * bound, miss);
 }
 
-fn agreed(pair: texture_2d<f32>, id: vec2<u32>, upper: bool) -> vec3<f32> {
-    let flow = textureLoad(pair, id + vec2<u32>(select(0u, params.grid.dst.x, upper), 0u), 0).xy;
-    return vec3<f32>(flow, side_weight(flow, half_bilinear(pair, vec2<f32>(id) + flow, !upper).xy));
+fn agreed_t0(id: vec2<u32>, upper: bool) -> vec3<f32> {
+    let flow = textureLoad(t0, id + vec2<u32>(select(0u, params.grid.dst.x, upper), 0u), 0).xy;
+    return vec3<f32>(flow, side_weight(flow, half_bilinear_t0(vec2<f32>(id) + flow, !upper).xy));
+}
+
+fn agreed_t1(id: vec2<u32>, upper: bool) -> vec3<f32> {
+    let flow = textureLoad(t1, id + vec2<u32>(select(0u, params.grid.dst.x, upper), 0u), 0).xy;
+    return vec3<f32>(flow, side_weight(flow, half_bilinear_t1(vec2<f32>(id) + flow, !upper).xy));
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -258,7 +360,7 @@ fn fl_agree(
 ) {
     var seen = vec2<f32>(0.0);
     if (!outside(id)) {
-        seen = vec2<f32>(f32(agreed(t0, id.xy, params.modes.x != 0u).z > CUT_VISIBLE), 1.0);
+        seen = vec2<f32>(f32(agreed_t0(id.xy, params.modes.x != 0u).z > CUT_VISIBLE), 1.0);
     }
     let total = workgroup_sum(local, vec4<f32>(seen, 0.0, 0.0));
     if (local == 0u) {
@@ -286,12 +388,12 @@ fn fl_field(@builtin(global_invocation_id) id: vec3<u32>) {
     var wf = 0.0;
     var wb = 0.0;
     if (has_next) {
-        let flow = agreed(t0, id.xy, false);
+        let flow = agreed_t0(id.xy, false);
         wf = flow.z * reachable(p, flow.xy);
         ahead = flow.xy * params.values[0].x;
     }
     if (has_prev) {
-        let back = agreed(t1, id.xy, true);
+        let back = agreed_t1(id.xy, true);
         wb = back.z * reachable(p, back.xy);
         behind = -back.xy * params.values[0].y;
     }
@@ -344,7 +446,7 @@ fn fl_push(@builtin(global_invocation_id) id: vec3<u32>) {
     var coarse = vec2<f32>(0.0);
     var share = 1.0;
     if (params.modes.x != 0u) {
-        coarse = bilinear(t1, (vec2<f32>(id.xy) + 0.5) * 0.5 - 0.5).xy;
+        coarse = bilinear_t1((vec2<f32>(id.xy) + 0.5) * 0.5 - 0.5).xy;
         share = min(own.z * params.values[0].y, 1.0);
     }
     let v = mix(coarse, own.xy / max(own.z, MIN_DET), select(0.0, share, own.z > MIN_DET));
@@ -401,31 +503,70 @@ const CROSS: array<vec2<i32>, 5> = array<vec2<i32>, 5>(
     vec2<i32>(0, -1),
 );
 
-fn luma_load(t: texture_2d<f32>, p: vec2<i32>) -> f32 {
-    let last = vec2<i32>(textureDimensions(t)) - vec2<i32>(1);
-    return plain_luma(textureLoad(t, clamp(p, vec2<i32>(0), last), 0).rgb);
+fn luma_load_t0(p: vec2<i32>) -> f32 {
+    let last = vec2<i32>(textureDimensions(t0)) - vec2<i32>(1);
+    return plain_luma(textureLoad(t0, clamp(p, vec2<i32>(0), last), 0).rgb);
+}
+
+fn luma_load_t1(p: vec2<i32>) -> f32 {
+    let last = vec2<i32>(textureDimensions(t1)) - vec2<i32>(1);
+    return plain_luma(textureLoad(t1, clamp(p, vec2<i32>(0), last), 0).rgb);
+}
+
+fn luma_load_t2(p: vec2<i32>) -> f32 {
+    let last = vec2<i32>(textureDimensions(t2)) - vec2<i32>(1);
+    return plain_luma(textureLoad(t2, clamp(p, vec2<i32>(0), last), 0).rgb);
 }
 
 fn frame_pixel(p: vec2<i32>) -> vec2<i32> {
     return vec2<i32>(floor((vec2<f32>(p) + 0.5) * params.values[1].x));
 }
 
-fn cross_error(p: vec2<i32>, other: texture_2d<f32>, shift: vec2<f32>) -> f32 {
+fn cross_error_t1(p: vec2<i32>, shift: vec2<f32>) -> f32 {
     var sum = 0.0;
     for (var k = 0; k < 5; k++) {
         let q = frame_pixel(p + CROSS[k]);
-        sum += abs(luma_at(other, vec2<f32>(q) + shift) - luma_load(t0, q));
+        sum += abs(luma_at_t1(vec2<f32>(q) + shift) - luma_load_t0(q));
     }
     return sum;
 }
 
-fn trimmed_error(p: vec2<i32>, other: texture_2d<f32>, shift: vec2<f32>) -> f32 {
+fn cross_error_t2(p: vec2<i32>, shift: vec2<f32>) -> f32 {
+    var sum = 0.0;
+    for (var k = 0; k < 5; k++) {
+        let q = frame_pixel(p + CROSS[k]);
+        sum += abs(luma_at_t2(vec2<f32>(q) + shift) - luma_load_t0(q));
+    }
+    return sum;
+}
+
+fn trimmed_error_t1(p: vec2<i32>, shift: vec2<f32>) -> f32 {
     var total = 0.0;
     var top = vec3<f32>(0.0);
     var center = 0.0;
     for (var k = 0; k < 9; k++) {
         let q = frame_pixel(p + vec2<i32>(k % 3 - 1, k / 3 - 1));
-        let d = abs(luma_at(other, vec2<f32>(q) + shift) - luma_load(t0, q));
+        let d = abs(luma_at_t1(vec2<f32>(q) + shift) - luma_load_t0(q));
+        if (k == 4) {
+            center = d;
+            continue;
+        }
+        total += d;
+        let first = max(top.x, d);
+        let pushed = min(top.x, d);
+        let second = max(top.y, pushed);
+        top = vec3<f32>(first, second, max(top.z, min(top.y, pushed)));
+    }
+    return center + total - top.x - top.y - top.z;
+}
+
+fn trimmed_error_t2(p: vec2<i32>, shift: vec2<f32>) -> f32 {
+    var total = 0.0;
+    var top = vec3<f32>(0.0);
+    var center = 0.0;
+    for (var k = 0; k < 9; k++) {
+        let q = frame_pixel(p + vec2<i32>(k % 3 - 1, k / 3 - 1));
+        let d = abs(luma_at_t2(vec2<f32>(q) + shift) - luma_load_t0(q));
         if (k == 4) {
             center = d;
             continue;
@@ -441,23 +582,23 @@ fn trimmed_error(p: vec2<i32>, other: texture_2d<f32>, shift: vec2<f32>) -> f32 
 
 fn settled(p: vec2<i32>, sides: vec2<bool>) -> bool {
     let q = frame_pixel(p);
-    let c = luma_load(t0, q);
-    let ahead = select(0.0, abs(luma_load(t1, q) - c), sides.x);
-    let behind = select(0.0, abs(luma_load(t2, q) - c), sides.y);
+    let c = luma_load_t0(q);
+    let ahead = select(0.0, abs(luma_load_t1(q) - c), sides.x);
+    let behind = select(0.0, abs(luma_load_t2(q) - c), sides.y);
     return max(ahead, behind) < STILL_CENTER;
 }
 
 fn resting_error(p: vec2<i32>, sides: vec2<bool>) -> f32 {
-    let ahead = trimmed_error(p, t1, vec2<f32>(0.0));
-    let behind = trimmed_error(p, t2, vec2<f32>(0.0));
+    let ahead = trimmed_error_t1(p, vec2<f32>(0.0));
+    let behind = trimmed_error_t2(p, vec2<f32>(0.0));
     if (!sides.x) { return behind; }
     if (!sides.y) { return ahead; }
     return max(ahead, behind);
 }
 
 fn moving_error(p: vec2<i32>, v: vec2<f32>, sides: vec2<bool>) -> f32 {
-    let ahead = trimmed_error(p, t1, v * params.values[0].y);
-    let behind = trimmed_error(p, t2, -v * params.values[0].z);
+    let ahead = trimmed_error_t1(p, v * params.values[0].y);
+    let behind = trimmed_error_t2(p, -v * params.values[0].z);
     if (!sides.x) { return behind; }
     if (!sides.y) { return ahead; }
     return min(ahead, behind);
@@ -466,10 +607,10 @@ fn moving_error(p: vec2<i32>, v: vec2<f32>, sides: vec2<bool>) -> f32 {
 fn candidate_error(p: vec2<i32>, v: vec2<f32>, sides: vec2<bool>) -> f32 {
     var error = 1.0e9;
     if (sides.x) {
-        error = min(error, cross_error(p, t1, v * params.values[0].y));
+        error = min(error, cross_error_t1(p, v * params.values[0].y));
     }
     if (sides.y) {
-        error = min(error, cross_error(p, t2, -v * params.values[0].z));
+        error = min(error, cross_error_t2(p, -v * params.values[0].z));
     }
     return error;
 }
@@ -480,7 +621,7 @@ fn field_at(center: vec2<f32>) -> vec2<f32> {
 }
 
 fn interpolated(center: vec2<f32>) -> vec4<f32> {
-    return bilinear(t3, field_at(center));
+    return bilinear_t3(field_at(center));
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -490,7 +631,7 @@ fn fl_select(@builtin(global_invocation_id) id: vec3<u32>) {
     let field_size = vec2<i32>(textureDimensions(t3));
     let ratio = vec2<f32>(field_size) / vec2<f32>(params.grid.dst);
     let at = (vec2<f32>(id.xy) + 0.5) * ratio - 0.5;
-    let blended = bilinear(t3, at);
+    let blended = bilinear_t3(at);
     let base = vec2<i32>(floor(at));
     let last = field_size - vec2<i32>(1);
     var spread = 0.0;
@@ -502,7 +643,7 @@ fn fl_select(@builtin(global_invocation_id) id: vec3<u32>) {
     let sides = any(live);
     let slack = SELECT_SLACK + SELECT_SPREAD * length(blended.xy);
     let mixed = sides && spread > slack;
-    let measured = bilinear(t4, at);
+    let measured = bilinear_t4(at);
     let apart = sides && length(measured.xy - blended.xy) > slack;
     let reach = max(select(0.0, params.values[0].y, live.x), select(0.0, params.values[0].z, live.y));
     let moving = sides && length(blended.xy) * reach >= SELECT_MOVING;
@@ -580,11 +721,20 @@ const OVERLAY_KEEP: f32 = 0.02;
 const CUT_VISIBLE: f32 = 0.5;
 const CUT_SHARE: f32 = 0.2;
 
-fn splat_cost(p: vec2<i32>, flow: vec2<f32>, own: texture_2d<f32>, other: texture_2d<f32>) -> f32 {
+fn splat_cost_t1_t2(p: vec2<i32>, flow: vec2<f32>) -> f32 {
     var sum = 0.0;
     for (var k = 0; k < 9; k++) {
         let q = p + vec2<i32>(k % 3 - 1, k / 3 - 1);
-        sum += abs(bilinear(other, vec2<f32>(q) + flow).x - load_r(own, q));
+        sum += abs(bilinear_t2(vec2<f32>(q) + flow).x - load_r_t1(q));
+    }
+    return sum / 9.0;
+}
+
+fn splat_cost_t2_t1(p: vec2<i32>, flow: vec2<f32>) -> f32 {
+    var sum = 0.0;
+    for (var k = 0; k < 9; k++) {
+        let q = p + vec2<i32>(k % 3 - 1, k / 3 - 1);
+        sum += abs(bilinear_t1(vec2<f32>(q) + flow).x - load_r_t2(q));
     }
     return sum / 9.0;
 }
@@ -597,12 +747,12 @@ fn fl_splat(@builtin(global_invocation_id) id: vec3<u32>) {
     let side = id.x >= width;
     let p = vec2<i32>(i32(id.x - select(0u, width, side)), i32(id.y));
     let flow = textureLoad(t0, id.xy, 0).xy;
-    let visible = side_weight(flow, half_bilinear(t0, vec2<f32>(p) + flow, !side).xy);
+    let visible = side_weight(flow, half_bilinear_t0(vec2<f32>(p) + flow, !side).xy);
     var cost = 0.0;
     if (side) {
-        cost = splat_cost(p, flow, t2, t1);
+        cost = splat_cost_t2_t1(p, flow);
     } else {
-        cost = splat_cost(p, flow, t1, t2);
+        cost = splat_cost_t1_t2(p, flow);
     }
     let reach = select(params.values[0].x, 1.0 - params.values[0].x, side);
     cost += SPLAT_OCCLUDED * (1.0 - visible) + SPLAT_TRAVEL * reach;
@@ -635,7 +785,7 @@ fn fl_resolve(@builtin(global_invocation_id) id: vec3<u32>) {
     let side = source.x >= width;
     let p = vec2<f32>(f32(source.x - select(0u, width, side)), f32(source.y));
     let flow = textureLoad(t0, source, 0).xy;
-    let visible = side_weight(flow, half_bilinear(t0, p + flow, !side).xy);
+    let visible = side_weight(flow, half_bilinear_t0(p + flow, !side).xy);
     if (visible > CUT_VISIBLE) {
         atomicAdd(&scratch[2u * width * params.grid.dst.y], 1u);
     }
@@ -647,7 +797,7 @@ fn base_bilateral(p: vec2<f32>, v: vec2<f32>) -> f32 {
     var sum = 0.0;
     for (var k = 0; k < 5; k++) {
         let q = p + vec2<f32>(CROSS[k]);
-        sum += abs(bilinear(t1, q - t * v).x - bilinear(t2, q + (1.0 - t) * v).x);
+        sum += abs(bilinear_t1(q - t * v).x - bilinear_t2(q + (1.0 - t) * v).x);
     }
     return sum;
 }
@@ -698,8 +848,8 @@ fn cubic_weights(f: f32) -> vec4<f32> {
     );
 }
 
-fn cubic(t: texture_2d<f32>, f: vec2<f32>) -> vec4<f32> {
-    let last = vec2<i32>(textureDimensions(t)) - vec2<i32>(1);
+fn cubic_t0(f: vec2<f32>) -> vec4<f32> {
+    let last = vec2<i32>(textureDimensions(t0)) - vec2<i32>(1);
     let c = clamp(f, vec2<f32>(0.0), vec2<f32>(last));
     let p = vec2<i32>(floor(c));
     let w = c - vec2<f32>(p);
@@ -709,7 +859,43 @@ fn cubic(t: texture_2d<f32>, f: vec2<f32>) -> vec4<f32> {
     for (var j = 0; j < 4; j++) {
         var row = vec4<f32>(0.0);
         for (var i = 0; i < 4; i++) {
-            row += wx[i] * textureLoad(t, clamp(p + vec2<i32>(i - 1, j - 1), vec2<i32>(0), last), 0);
+            row += wx[i] * textureLoad(t0, clamp(p + vec2<i32>(i - 1, j - 1), vec2<i32>(0), last), 0);
+        }
+        sum += wy[j] * row;
+    }
+    return max(sum, vec4<f32>(0.0));
+}
+
+fn cubic_t1(f: vec2<f32>) -> vec4<f32> {
+    let last = vec2<i32>(textureDimensions(t1)) - vec2<i32>(1);
+    let c = clamp(f, vec2<f32>(0.0), vec2<f32>(last));
+    let p = vec2<i32>(floor(c));
+    let w = c - vec2<f32>(p);
+    let wx = cubic_weights(w.x);
+    let wy = cubic_weights(w.y);
+    var sum = vec4<f32>(0.0);
+    for (var j = 0; j < 4; j++) {
+        var row = vec4<f32>(0.0);
+        for (var i = 0; i < 4; i++) {
+            row += wx[i] * textureLoad(t1, clamp(p + vec2<i32>(i - 1, j - 1), vec2<i32>(0), last), 0);
+        }
+        sum += wy[j] * row;
+    }
+    return max(sum, vec4<f32>(0.0));
+}
+
+fn cubic_t3(f: vec2<f32>) -> vec4<f32> {
+    let last = vec2<i32>(textureDimensions(t3)) - vec2<i32>(1);
+    let c = clamp(f, vec2<f32>(0.0), vec2<f32>(last));
+    let p = vec2<i32>(floor(c));
+    let w = c - vec2<f32>(p);
+    let wx = cubic_weights(w.x);
+    let wy = cubic_weights(w.y);
+    var sum = vec4<f32>(0.0);
+    for (var j = 0; j < 4; j++) {
+        var row = vec4<f32>(0.0);
+        for (var i = 0; i < 4; i++) {
+            row += wx[i] * textureLoad(t3, clamp(p + vec2<i32>(i - 1, j - 1), vec2<i32>(0), last), 0);
         }
         sum += wy[j] * row;
     }
@@ -731,13 +917,22 @@ fn tone(c: vec4<f32>) -> f32 {
     return sqrt(max(plain_luma(c.rgb), 0.0));
 }
 
-fn tone_px(t: texture_2d<f32>, p: vec2<i32>) -> f32 {
-    let last = vec2<i32>(textureDimensions(t)) - vec2<i32>(1);
-    return tone(textureLoad(t, clamp(p, vec2<i32>(0), last), 0));
+fn tone_px_t0(p: vec2<i32>) -> f32 {
+    let last = vec2<i32>(textureDimensions(t0)) - vec2<i32>(1);
+    return tone(textureLoad(t0, clamp(p, vec2<i32>(0), last), 0));
 }
 
-fn tone_at(t: texture_2d<f32>, f: vec2<f32>) -> f32 {
-    return tone(bilinear(t, f));
+fn tone_px_t1(p: vec2<i32>) -> f32 {
+    let last = vec2<i32>(textureDimensions(t1)) - vec2<i32>(1);
+    return tone(textureLoad(t1, clamp(p, vec2<i32>(0), last), 0));
+}
+
+fn tone_at_t0(f: vec2<f32>) -> f32 {
+    return tone(bilinear_t0(f));
+}
+
+fn tone_at_t1(f: vec2<f32>) -> f32 {
+    return tone(bilinear_t1(f));
 }
 
 fn frame_error(x: vec2<f32>, v: vec2<f32>) -> f32 {
@@ -745,20 +940,20 @@ fn frame_error(x: vec2<f32>, v: vec2<f32>) -> f32 {
     var sum = 0.0;
     for (var k = 0; k < 5; k++) {
         let q = x + vec2<f32>(CROSS[k]);
-        sum += abs(tone_at(t0, q - t * v) - tone_at(t1, q + (1.0 - t) * v));
+        sum += abs(tone_at_t0(q - t * v) - tone_at_t1(q + (1.0 - t) * v));
     }
     return sum;
 }
 
 fn overlay(x: vec2<f32>, ratio: vec2<f32>) -> bool {
     let p = vec2<i32>(round(x));
-    let still = tone_px(t0, p);
-    if (abs(still - tone_px(t1, p)) >= STILL_PIXEL) { return false; }
+    let still = tone_px_t0(p);
+    if (abs(still - tone_px_t1(p)) >= STILL_PIXEL) { return false; }
     let at = (vec2<f32>(p) + 0.5) / ratio - 0.5;
-    let ahead = half_bilinear(t3, at, false).xy * ratio;
-    let behind = half_bilinear(t3, at, true).xy * ratio;
-    let left = length(ahead) > STILL_MOVE && abs(tone_at(t1, vec2<f32>(p) + ahead) - still) > OVERLAY_GAP;
-    let right = length(behind) > STILL_MOVE && abs(tone_at(t0, vec2<f32>(p) + behind) - still) > OVERLAY_GAP;
+    let ahead = half_bilinear_t3(at, false).xy * ratio;
+    let behind = half_bilinear_t3(at, true).xy * ratio;
+    let left = length(ahead) > STILL_MOVE && abs(tone_at_t1(vec2<f32>(p) + ahead) - still) > OVERLAY_GAP;
+    let right = length(behind) > STILL_MOVE && abs(tone_at_t0(vec2<f32>(p) + behind) - still) > OVERLAY_GAP;
     return left && right;
 }
 
@@ -790,7 +985,7 @@ fn fl_synth(@builtin(global_invocation_id) id: vec3<u32>) {
     let at = (x + 0.5) / ratio - 0.5;
     let last = vec2<i32>(motion_size) - vec2<i32>(1);
     let base = vec2<i32>(floor(at));
-    let blended = bilinear(t2, at);
+    let blended = bilinear_t2(at);
     var spread = 0.0;
     for (var k = 0; k < 4; k++) {
         let c = textureLoad(t2, clamp(base + vec2<i32>(k % 2, k / 2), vec2<i32>(0), last), 0);
@@ -822,8 +1017,8 @@ fn fl_synth(@builtin(global_invocation_id) id: vec3<u32>) {
     let p1 = x + (1.0 - t) * v;
     var w0 = (1.0 - t) * factors.x * f32(within(p0, size));
     var w1 = t * factors.y * f32(within(p1, size));
-    let c0 = cubic(t0, p0);
-    let c1 = cubic(t1, p1);
+    let c0 = cubic_t0(p0);
+    let c1 = cubic_t1(p1);
     if (abs(tone(c0) - tone(c1)) > OVERLAY_GAP) {
         let s0 = overlay(p0, ratio);
         let s1 = overlay(p1, ratio);
@@ -858,7 +1053,7 @@ fn link_weight(p: vec2<f32>, flow: vec2<f32>, upper: bool) -> f32 {
     if (any(q < vec2<f32>(-0.5)) || any(q > size - 0.5)) {
         return 0.0;
     }
-    return side_weight(flow, half_bilinear(t0, q, !upper).xy);
+    return side_weight(flow, half_bilinear_t0(q, !upper).xy);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -867,7 +1062,7 @@ fn fl_link(@builtin(global_invocation_id) id: vec3<u32>) {
     let upper = params.modes.x != 0u;
     let p = vec2<f32>(id.xy);
     let size = vec2<f32>(params.grid.dst);
-    let flow = half_bilinear(t0, p, upper).xy;
+    let flow = half_bilinear_t0(p, upper).xy;
     let q = p + flow;
     let inside = all(q >= vec2<f32>(-0.5)) && all(q <= size - 0.5);
     let weight = link_weight(p, flow, upper);
@@ -877,7 +1072,7 @@ fn fl_link(@builtin(global_invocation_id) id: vec3<u32>) {
         for (var y = -LINK_FILL; y <= LINK_FILL; y += 2) {
             for (var x = -LINK_FILL; x <= LINK_FILL; x += 2) {
                 let n = clamp(p + vec2<f32>(f32(x), f32(y)), vec2<f32>(0.0), size - 1.0);
-                let other = half_bilinear(t0, n, upper).xy;
+                let other = half_bilinear_t0(n, upper).xy;
                 let w = link_weight(n, other, upper);
                 sum += vec3<f32>(other * w, w);
             }
@@ -890,7 +1085,7 @@ fn fl_link(@builtin(global_invocation_id) id: vec3<u32>) {
     if (params.modes.y != 0u && (id.x & 1u) == 0u && (id.y & 1u) == 0u) {
         atomicAdd(&scratch[min(u32(length(flow)), LINK_BINS - 1u)], 1u);
         let own = plain_luma(textureLoad(t1, id.xy, 0).rgb);
-        let other = luma_at(t2, q);
+        let other = luma_at_t2(q);
         if (!inside) {
             atomicAdd(&scratch[LINK_BINS], 1u);
         } else if (abs(own - other) > LINK_MATCH + LINK_MATCH_RATIO * max(own, other)) {
@@ -904,10 +1099,16 @@ struct Carried {
     weight: f32,
 }
 
-fn carried(map: texture_2d<f32>, link: texture_2d<f32>, p: vec2<f32>) -> Carried {
-    let step = bilinear(link, p);
-    let scale = vec2<f32>(textureDimensions(map)) / vec2<f32>(textureDimensions(link));
-    return Carried(bilinear(map, (p + step.xy + 0.5) * scale - 0.5), step.z);
+fn carried_t0_t2(p: vec2<f32>) -> Carried {
+    let step = bilinear_t2(p);
+    let scale = vec2<f32>(textureDimensions(t0)) / vec2<f32>(textureDimensions(t2));
+    return Carried(bilinear_t0((p + step.xy + 0.5) * scale - 0.5), step.z);
+}
+
+fn carried_t1_t3(p: vec2<f32>) -> Carried {
+    let step = bilinear_t3(p);
+    let scale = vec2<f32>(textureDimensions(t1)) / vec2<f32>(textureDimensions(t3));
+    return Carried(bilinear_t1((p + step.xy + 0.5) * scale - 0.5), step.z);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -916,11 +1117,11 @@ fn fl_carry(@builtin(global_invocation_id) id: vec3<u32>) {
     let base = vec2<f32>(textureDimensions(t2));
     let p = (vec2<f32>(id.xy) + 0.5) * base / vec2<f32>(params.grid.dst) - 0.5;
     let alpha = params.values[0].x;
-    let a = carried(t0, t2, p);
+    let a = carried_t0_t2(p);
     var value = a.value;
     var other = 0.0;
     if (params.modes.x != 0u) {
-        let b = carried(t1, t3, p);
+        let b = carried_t1_t3(p);
         other = b.weight;
         let wa = (1.0 - alpha) * (CARRY_FLOOR + a.weight);
         let wb = alpha * (CARRY_FLOOR + b.weight);
@@ -940,10 +1141,10 @@ fn fl_chain(@builtin(global_invocation_id) id: vec3<u32>) {
     var v = vec2<f32>(0.0);
     if (upper == (params.modes.x != 0u)) {
         let near = textureLoad(t0, id.xy, 0).xy;
-        v = near + half_bilinear(t1, p + near, upper).xy;
+        v = near + half_bilinear_t1(p + near, upper).xy;
     } else {
         let far = textureLoad(t1, id.xy, 0).xy;
-        v = far + half_bilinear(t0, p + far, upper).xy;
+        v = far + half_bilinear_t0(p + far, upper).xy;
     }
     textureStore(out_f32, id.xy, vec4<f32>(v, 0.0, 1.0));
 }
@@ -977,9 +1178,14 @@ fn sided(side: u32) -> vec2<bool> {
     return vec2<bool>((side & 1u) != 0u, (side & 2u) != 0u);
 }
 
-fn moved_to(pair: texture_2d<f32>, upper: bool, x: vec2<f32>) -> vec2<f32> {
+fn moved_to_t2(upper: bool, x: vec2<f32>) -> vec2<f32> {
     let ratio = params.values[0].xy;
-    return x + half_bilinear(pair, (x + 0.5) / ratio - 0.5, upper).xy * ratio;
+    return x + half_bilinear_t2((x + 0.5) / ratio - 0.5, upper).xy * ratio;
+}
+
+fn moved_to_t4(upper: bool, x: vec2<f32>) -> vec2<f32> {
+    let ratio = params.values[0].xy;
+    return x + half_bilinear_t4((x + 0.5) / ratio - 0.5, upper).xy * ratio;
 }
 
 struct Pulled {
@@ -987,21 +1193,38 @@ struct Pulled {
     weight: f32,
 }
 
-fn pulled(other: texture_2d<f32>, pair: texture_2d<f32>, upper: bool, p: vec2<i32>, distances: vec2<f32>) -> Pulled {
-    let rest = Pulled(textureLoad(other, p, 0).rgb, likeness(distances.x));
+fn pulled_t1_t2(upper: bool, p: vec2<i32>, distances: vec2<f32>) -> Pulled {
+    let rest = Pulled(textureLoad(t1, p, 0).rgb, likeness(distances.x));
     let x = vec2<f32>(p);
     let ratio = params.values[0].xy;
     let at = (x + 0.5) / ratio - 0.5;
-    let flow = half_bilinear(pair, at, upper).xy;
+    let flow = half_bilinear_t2(at, upper).xy;
     let q = x + flow * ratio;
     if (!within(q, vec2<f32>(params.grid.dst))) {
         return rest;
     }
-    let weight = side_weight(flow, half_bilinear(pair, at + flow, !upper).xy) * likeness(distances.y);
+    let weight = side_weight(flow, half_bilinear_t2(at + flow, !upper).xy) * likeness(distances.y);
     if (weight <= rest.weight) {
         return rest;
     }
-    return Pulled(cubic(other, q).rgb, weight);
+    return Pulled(cubic_t1(q).rgb, weight);
+}
+
+fn pulled_t3_t4(upper: bool, p: vec2<i32>, distances: vec2<f32>) -> Pulled {
+    let rest = Pulled(textureLoad(t3, p, 0).rgb, likeness(distances.x));
+    let x = vec2<f32>(p);
+    let ratio = params.values[0].xy;
+    let at = (x + 0.5) / ratio - 0.5;
+    let flow = half_bilinear_t4(at, upper).xy;
+    let q = x + flow * ratio;
+    if (!within(q, vec2<f32>(params.grid.dst))) {
+        return rest;
+    }
+    let weight = side_weight(flow, half_bilinear_t4(at + flow, !upper).xy) * likeness(distances.y);
+    if (weight <= rest.weight) {
+        return rest;
+    }
+    return Pulled(cubic_t3(q).rgb, weight);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -1021,11 +1244,11 @@ fn fl_temporal(
         let own = textureLoad(t0, q, 0).rgb;
         if (a.x) {
             first_rest[t] = difference(textureLoad(t1, q, 0).rgb - own);
-            first_moved[t] = difference(bilinear(t1, moved_to(t2, a.y, x)).rgb - own);
+            first_moved[t] = difference(bilinear_t1(moved_to_t2(a.y, x)).rgb - own);
         }
         if (b.x) {
             second_rest[t] = difference(textureLoad(t3, q, 0).rgb - own);
-            second_moved[t] = difference(bilinear(t3, moved_to(t4, b.y, x)).rgb - own);
+            second_moved[t] = difference(bilinear_t3(moved_to_t4(b.y, x)).rgb - own);
         }
     }
     workgroupBarrier();
@@ -1050,11 +1273,11 @@ fn fl_temporal(
         sum = vec4<f32>(carried.rgb * carried.w, carried.w);
     }
     if (a.x) {
-        let pull = pulled(t1, t2, a.y, p, vec2<f32>(mismatch(a_rest), mismatch(a_moved)));
+        let pull = pulled_t1_t2(a.y, p, vec2<f32>(mismatch(a_rest), mismatch(a_moved)));
         sum += vec4<f32>(pull.color * pull.weight, pull.weight);
     }
     if (b.x) {
-        let pull = pulled(t3, t4, b.y, p, vec2<f32>(mismatch(b_rest), mismatch(b_moved)));
+        let pull = pulled_t3_t4(b.y, p, vec2<f32>(mismatch(b_rest), mismatch(b_moved)));
         sum += vec4<f32>(pull.color * pull.weight, pull.weight);
     }
     let mean = sum.rgb / sum.w;

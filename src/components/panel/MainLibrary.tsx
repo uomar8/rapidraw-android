@@ -525,7 +525,7 @@ export default function MainLibrary(props: MainLibraryProps) {
   return (
     <div className="relative z-20 flex-1 flex flex-col min-w-0 min-h-0 bg-bg-secondary rounded-lg overflow-visible">
       <header
-        className="p-3 shrink-0 flex justify-between items-center border-b border-surface gap-4"
+        className="p-2.5 sm:p-3 shrink-0 flex flex-wrap justify-between items-center border-b border-surface gap-2 sm:gap-4"
         onMouseEnter={() => setIsProgressHovered(true)}
         onMouseLeave={() => setIsProgressHovered(false)}
       >

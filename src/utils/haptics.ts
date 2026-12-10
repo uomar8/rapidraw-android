@@ -13,7 +13,8 @@ const gestures = new WeakMap<object, Array<unknown>>();
 const isSupported = () => {
   if (supported === null) {
     try {
-      supported = platform() === 'macos';
+      const p = platform();
+      supported = p === 'macos' || p === 'android';
     } catch {
       supported = false;
     }
@@ -26,6 +27,12 @@ const haptic = (kind: HapticKind) => {
   const now = performance.now();
   if (now - lastPerformed < MIN_INTERVAL_MS) return;
   lastPerformed = now;
+  const bridge = (window as unknown as { AndroidBridge?: { performHaptic?: (k: string) => void } })
+    .AndroidBridge;
+  if (bridge?.performHaptic) {
+    bridge.performHaptic(kind);
+    return;
+  }
   invoke(Invokes.Haptic, { kind }).catch(() => {});
 };
 
@@ -40,4 +47,8 @@ export const alignHaptic = (gesture: object, ...states: Array<unknown>) => {
 export const detentHaptic = (previous: number | null, next: number, detent: number, min: number, max: number) => {
   if (previous === null || detent <= min || detent >= max || previous === detent) return;
   if (Math.sign(next - detent) !== Math.sign(previous - detent)) haptic('level');
+};
+
+export const hapticTick = () => {
+  haptic('alignment');
 };

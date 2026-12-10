@@ -151,6 +151,8 @@ pub struct WgpuDisplay {
     pending_frame: Option<PendingFrame>,
     #[cfg(target_os = "linux")]
     pub wayland: Option<crate::platform::wayland_subsurface::WaylandSubsurface>,
+    #[cfg(target_os = "android")]
+    _android_window: PlatformSurface,
 }
 
 struct PendingFrame {
@@ -680,7 +682,6 @@ impl WgpuDisplay {
     }
 }
 
-#[cfg(not(target_os = "android"))]
 pub fn build_wgpu_display(
     surface: wgpu::Surface<'static>,
     adapter: &wgpu::Adapter,
@@ -688,7 +689,8 @@ pub fn build_wgpu_display(
     queue: &wgpu::Queue,
     size: tauri::PhysicalSize<u32>,
     standalone: bool,
-    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] platform: PlatformSurface,
+    #[cfg_attr(not(any(target_os = "linux", target_os = "android")), allow(unused_variables))]
+    platform: PlatformSurface,
 ) -> Result<WgpuDisplay, String> {
     let swapchain_caps = surface.get_capabilities(adapter);
     let usable = |f: &wgpu::TextureFormat| device.features().contains(f.required_features());
@@ -700,7 +702,14 @@ pub fn build_wgpu_display(
     ]
     .into_iter()
     .find(|f| swapchain_caps.formats.contains(f) && usable(f));
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "android")]
+    let preferred = [
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureFormat::Bgra8Unorm,
+    ]
+    .into_iter()
+    .find(|f| swapchain_caps.formats.contains(f) && usable(f));
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     let preferred: Option<wgpu::TextureFormat> = None;
     let swapchain_format = preferred
         .or_else(|| {
@@ -713,7 +722,7 @@ pub fn build_wgpu_display(
         .or_else(|| swapchain_caps.formats.iter().copied().find(usable))
         .ok_or("Surface is not supported by the GPU adapter")?;
 
-    let alpha_mode = if cfg!(target_os = "windows")
+    let alpha_mode = if (cfg!(target_os = "windows") || cfg!(target_os = "android"))
         && swapchain_caps
             .alpha_modes
             .contains(&wgpu::CompositeAlphaMode::Opaque)
@@ -733,7 +742,8 @@ pub fn build_wgpu_display(
         swapchain_caps.alpha_modes[0]
     };
 
-    let present_mode = if (standalone || cfg!(target_os = "linux"))
+    let present_mode = if !cfg!(target_os = "android")
+        && (standalone || cfg!(target_os = "linux"))
         && swapchain_caps
             .present_modes
             .contains(&wgpu::PresentMode::Mailbox)
@@ -751,7 +761,7 @@ pub fn build_wgpu_display(
         present_mode,
         alpha_mode,
         view_formats: vec![],
-        desired_maximum_frame_latency: 2,
+        desired_maximum_frame_latency: if cfg!(target_os = "android") { 3 } else { 2 },
     };
     surface.configure(device, &config);
     log::info!(
@@ -818,6 +828,8 @@ pub fn build_wgpu_display(
         pending_frame: None,
         #[cfg(target_os = "linux")]
         wayland: platform,
+        #[cfg(target_os = "android")]
+        _android_window: platform,
     };
     display.apply_backgrounds();
     Ok(display)
@@ -1022,8 +1034,88 @@ fn lut_texture_view(
 #[cfg(target_os = "linux")]
 pub type PlatformSurface = Option<crate::platform::wayland_subsurface::WaylandSubsurface>;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "android")]
+pub type PlatformSurface = Option<Arc<crate::platform::android::AndroidSurfaceWindow>>;
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 pub type PlatformSurface = ();
+
+#[cfg(target_os = "android")]
+pub fn attach_android_surface(
+    window: Arc<crate::platform::android::AndroidSurfaceWindow>,
+    width: u32,
+    height: u32,
+) {
+    let Some(app_handle) = crate::render::gpu::context::app_handle() else {
+        return;
+    };
+    let Ok(ctx) =
+        crate::render::gpu::context::get_or_init_gpu_context(&app_handle.state::<AppState>(), app_handle)
+    else {
+        return;
+    };
+    let size = tauri::PhysicalSize::new(width.max(1), height.max(1));
+    let mut display_lock = ctx.display.lock().unwrap_or_else(|e| e.into_inner());
+    *display_lock = None;
+    match ctx.instance.create_surface(window.clone()) {
+        Ok(surface) => {
+            match build_wgpu_display(
+                surface,
+                &ctx.adapter,
+                &ctx.device,
+                &ctx.queue,
+                size,
+                false,
+                Some(window),
+            ) {
+                Ok(display) => {
+                    *display_lock = Some(display);
+                    log::info!(
+                        "Android Vulkan SurfaceView attached ({}x{})",
+                        size.width,
+                        size.height
+                    );
+                    drop(display_lock);
+                    frame_output_changed();
+                    let _ = app_handle.emit(DISPLAY_CHANGED_EVENT, ());
+                }
+                Err(e) => {
+                    log::warn!("Android build_wgpu_display failed: {}", e);
+                }
+            }
+        }
+        Err(e) => log::warn!("Android create_surface failed: {}", e),
+    }
+}
+
+#[cfg(target_os = "android")]
+pub fn resize_android_surface(width: u32, height: u32) {
+    let Some(app_handle) = crate::render::gpu::context::app_handle() else {
+        return;
+    };
+    let Some(ctx) = current_gpu_context(&app_handle.state::<AppState>()) else {
+        return;
+    };
+    let size = tauri::PhysicalSize::new(width.max(1), height.max(1));
+    let mut display_lock = ctx.display.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(display) = display_lock.as_mut() {
+        display.resize(&ctx.device, size);
+        display.flush(&ctx.device, &ctx.queue);
+    }
+}
+
+#[cfg(target_os = "android")]
+pub fn detach_android_surface() {
+    let Some(app_handle) = crate::render::gpu::context::app_handle() else {
+        return;
+    };
+    let Some(ctx) = current_gpu_context(&app_handle.state::<AppState>()) else {
+        return;
+    };
+    let mut display_lock = ctx.display.lock().unwrap_or_else(|e| e.into_inner());
+    *display_lock = None;
+    log::info!("Android Vulkan SurfaceView detached");
+}
 
 #[cfg(target_os = "linux")]
 pub fn surface_for_window(

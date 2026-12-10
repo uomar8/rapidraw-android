@@ -366,9 +366,10 @@ export function MobilePanelSwitcher({
         return (
           <button
             key={id}
+            type="button"
             onClick={() => onPanelSelect(id)}
             className={clsx(
-              'p-2 rounded-md shrink-0 transition-colors',
+              'min-h-[44px] min-w-[44px] p-2 rounded-md shrink-0 flex items-center justify-center transition-colors',
               isActive
                 ? 'bg-surface text-text-primary'
                 : 'text-text-secondary hover:bg-surface hover:text-text-primary',

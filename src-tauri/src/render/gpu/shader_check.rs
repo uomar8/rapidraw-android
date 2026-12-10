@@ -132,3 +132,54 @@ fn shaders_compile_on_gpu_backends() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
+
+#[test]
+fn no_wgsl_texture_function_parameters() {
+    let shader_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/shaders");
+    let mut violations = Vec::new();
+    let entries = std::fs::read_dir(&shader_dir).expect("Failed to read src/shaders");
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("wgsl") {
+            continue;
+        }
+        let content = std::fs::read_to_string(&path).expect("Failed to read WGSL file");
+        let mut in_fn_sig = false;
+        let mut sig_start_line = 0usize;
+        let mut sig_buf = String::new();
+        for (idx, raw_line) in content.lines().enumerate() {
+            let line = raw_line.split("//").next().unwrap_or("");
+            let trimmed = line.trim();
+            if !in_fn_sig && trimmed.starts_with("fn ") {
+                in_fn_sig = true;
+                sig_start_line = idx + 1;
+                sig_buf.clear();
+            }
+            if in_fn_sig {
+                sig_buf.push(' ');
+                sig_buf.push_str(trimmed);
+                if trimmed.contains('{') || trimmed.contains("->") && trimmed.ends_with('{') {
+                    if let (Some(open), Some(close)) = (sig_buf.find('('), sig_buf.find(')'))
+                        && close > open
+                        && sig_buf[open + 1..close].contains("texture_2d")
+                    {
+                        violations.push(format!(
+                            "{}:{}: {}",
+                            path.file_name().unwrap_or_default().to_string_lossy(),
+                            sig_start_line,
+                            sig_buf.trim()
+                        ));
+                    }
+                    in_fn_sig = false;
+                } else if trimmed.contains('{') {
+                    in_fn_sig = false;
+                }
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "WGSL functions must not take texture_2d parameters (crashes ARM Mali VK driver):\n{}",
+        violations.join("\n")
+    );
+}

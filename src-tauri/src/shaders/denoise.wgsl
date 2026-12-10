@@ -478,8 +478,8 @@ fn dn_wiener4(@builtin(local_invocation_index) i: u32, @builtin(workgroup_id) g:
     small(i32(i), g.xy, true);
 }
 
-fn chroma_load(t: texture_2d<f32>, p: vec2<i32>, channel: u32) -> f32 {
-    let v = textureLoad(t, p, 0);
+fn chroma_load_t3(p: vec2<i32>, channel: u32) -> f32 {
+    let v = textureLoad(t3, p, 0);
     return select(v.r, v[channel], (params.grid.flags & PLANE) != 0u);
 }
 
@@ -504,7 +504,7 @@ fn dn_guided(@builtin(local_invocation_index) i: u32, @builtin(workgroup_id) g: 
     var a3 = vec3<f32>(0.0);
     for (var y = oy0 - 4; y < oy1 + 4; y = y + 1) {
         let p = vec2<i32>(mx, mirror(y, size.y));
-        rin[t] = vec2<f32>(textureLoad(t0, p, 0).r, chroma_load(t3, p, channel));
+        rin[t] = vec2<f32>(textureLoad(t0, p, 0).r, chroma_load_t3(p, channel));
         workgroupBarrier();
         var h = vec4<f32>(0.0);
         if (stats) {
@@ -538,7 +538,7 @@ fn dn_guided(@builtin(local_invocation_index) i: u32, @builtin(workgroup_id) g: 
         let yo = y - 4;
         if (apply && yo >= oy0) {
             let q = vec2<i32>(x, yo);
-            let v = chroma_load(t3, q, channel);
+            let v = chroma_load_t3(q, channel);
             let out = ab.x * textureLoad(t0, q, 0).r + ab.y;
             textureStore(out_r32, q, vec4<f32>(mix(v, out, blend_of(amount_at(q)) * ab.z), 0.0, 0.0, 0.0));
         }
@@ -567,7 +567,7 @@ fn channel_mask() -> vec3<bool> {
 
 fn up_resid(p: vec2<i32>) -> vec3<f32> {
     if ((params.grid.flags & RESID) == 0u) { return vec3<f32>(0.0); }
-    return tap_sample(t5, tap_from(vec2<f32>(p) * 0.5 - 0.25, params.grid.src)).xyz;
+    return tap_sample_t5(tap_from(vec2<f32>(p) * 0.5 - 0.25, params.grid.src)).xyz;
 }
 
 fn down_tile(l: vec2<u32>, g: vec2<u32>, planes: bool) -> vec4<f32> {

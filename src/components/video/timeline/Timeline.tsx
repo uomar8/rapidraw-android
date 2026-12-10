@@ -1266,7 +1266,50 @@ export default function Timeline() {
       }
     };
     el.addEventListener('wheel', handleWheel, { passive: false });
-    return () => el.removeEventListener('wheel', handleWheel);
+
+    let pinch: { startDist: number; startPps: number; anchorTime: number; anchorX: number } | null = null;
+    const onTouchStart = (event: TouchEvent) => {
+      if (event.touches.length === 2) {
+        const t0 = event.touches[0];
+        const t1 = event.touches[1];
+        const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+        if (dist > 10) {
+          const rect = el.getBoundingClientRect();
+          const midX = (t0.clientX + t1.clientX) / 2;
+          const anchorX = Math.max(0, midX - rect.left - HEADER_WIDTH);
+          const anchorTime = (el.scrollLeft + anchorX) / pps;
+          pinch = { startDist: dist, startPps: pps, anchorTime, anchorX };
+        }
+      }
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (!pinch || event.touches.length !== 2) return;
+      if (event.cancelable) event.preventDefault();
+      const t0 = event.touches[0];
+      const t1 = event.touches[1];
+      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      const ratio = dist / pinch.startDist;
+      const rect = el.getBoundingClientRect();
+      const midX = (t0.clientX + t1.clientX) / 2;
+      const anchorX = Math.max(0, midX - rect.left - HEADER_WIDTH);
+      zoomTo(pinch.startPps * ratio, anchorX, pinch.anchorTime);
+    };
+    const onTouchEnd = (event: TouchEvent) => {
+      if (event.touches.length < 2) pinch = null;
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd);
+    el.addEventListener('touchcancel', onTouchEnd);
+
+    return () => {
+      el.removeEventListener('wheel', handleWheel);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
   }, [pps, zoomTo, scaleTracks]);
 
   useEffect(() => () => cancelAnimationFrame(frameRef.current), []);

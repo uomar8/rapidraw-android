@@ -1229,18 +1229,11 @@ pub async fn load_image(
     let my_generation = state.load_image_generation.fetch_add(1, Ordering::SeqCst) + 1;
     let cancel_token = Some((state.load_image_generation.clone(), my_generation));
 
-    {
-        *state
-            .original_image
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-        clear_source_caches(&state);
-        state
-            .patch_cache
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
-    }
+    state
+        .patch_cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
 
     crate::integrations::immich::ensure_local(&app_handle, &source_path).await?;
 

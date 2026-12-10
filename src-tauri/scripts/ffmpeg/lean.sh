@@ -67,6 +67,12 @@ lean_configure() {
         $(lean_hwaccels dxva2 "av1 h264 hevc mpeg2 vc1 vp9 wmv3")"
       ;;
     linux) ;;
+    android)
+      hardware="jni mediacodec"
+      decoders="$decoders h264_mediacodec hevc_mediacodec vp8_mediacodec vp9_mediacodec av1_mediacodec mpeg4_mediacodec"
+      encoders="$encoders h264_mediacodec hevc_mediacodec vp9_mediacodec av1_mediacodec"
+      LEAN_BSFS="$LEAN_BSFS h264_mp4toannexb hevc_mp4toannexb av1_frame_split"
+      ;;
     macos)
       hardware="videotoolbox audiotoolbox"
       encoders="$encoders aac_at h264_videotoolbox hevc_videotoolbox prores_videotoolbox"

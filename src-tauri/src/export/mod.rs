@@ -761,18 +761,37 @@ pub(crate) async fn export_images_impl(
                         .and_then(|extension| extension.to_str())
                         .unwrap_or(output_format.as_str());
 
-                    let final_image = process_image_for_export(
-                        &source_path_str,
-                        base_image.as_deref().unwrap(),
-                        base_scale,
-                        &main_export_adjustments,
-                        &export_settings,
-                        &context_clone,
-                        &state,
-                        is_raw,
-                        &app_handle_clone,
-                        actual_output_format,
-                    )?;
+                    let run_export = |ctx: &crate::render::gpu::context::GpuContext| {
+                        process_image_for_export(
+                            &source_path_str,
+                            base_image.as_deref().unwrap(),
+                            base_scale,
+                            &main_export_adjustments,
+                            &export_settings,
+                            ctx,
+                            &state,
+                            is_raw,
+                            &app_handle_clone,
+                            actual_output_format,
+                        )
+                    };
+                    let final_image = match run_export(&context_clone) {
+                        Ok(img) => img,
+                        Err(err)
+                            if err.contains("device was lost")
+                                || err.contains("mapped GPU buffer")
+                                || err.contains("DeviceLost") =>
+                        {
+                            log::warn!("Export GPU error ({}), recreating GPU context and retrying once...", err);
+                            crate::render::gpu::context::mark_gpu_device_lost();
+                            let recovered = crate::render::gpu::context::get_or_init_gpu_context(
+                                &state,
+                                &app_handle_clone,
+                            )?;
+                            run_export(&recovered)?
+                        }
+                        Err(err) => return Err(err),
+                    };
                     if !export_settings.export_masks {
                         base_image = None;
                     }

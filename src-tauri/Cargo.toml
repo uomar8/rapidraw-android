@@ -58,8 +58,6 @@ nalgebra = "0.35.0"
 hex = "0.4"
 tauri-plugin-shell = "2.3.5"
 tempfile = "3.27.0"
-# no_thp: MADV_HUGEPAGE causes multi-second compaction stalls on fragmented Linux systems.
-mimalloc = { version = "0.1.52", features = ["no_thp"] }
 image_hasher = "3.1.1"
 regex = "1.13.1"
 memmap2 = "0.9.11"
@@ -148,10 +146,17 @@ objc2-core-image = { version = "0.3.2", features = [
     "CIRAWFilter",
 ] }
 
+[target.'cfg(not(any(target_os = "android", all(target_os = "windows", target_arch = "aarch64"))))'.dependencies]
+# no_thp: MADV_HUGEPAGE causes multi-second compaction stalls on fragmented Linux systems.
+mimalloc = { version = "0.1.52", features = ["no_thp"] }
+
 [target.'cfg(target_os = "android")'.dependencies]
 android-native-keyring-store = "1"
 keyring-core = "1"
 ndk-context = "0.1"
+ndk-sys = "0.6"
+libc = "0.2"
+raw-window-handle = "0.6"
 jni = "0.21"
 jni22 = { package = "jni", version = "0.22" }
 rustls-platform-verifier = "0.7"
@@ -183,8 +188,8 @@ incremental = true
 opt-level = 3
 
 [profile.release]
-codegen-units = 1
-lto = true
+codegen-units = 4
+lto = "thin"
 strip = true
 
 [lints.rust]

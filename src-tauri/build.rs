@@ -368,6 +368,17 @@ fn main() {
         for lib_path in &lib_paths {
             fs::copy(lib_path, jni_libs_dir.join(lib_path.file_name().unwrap())).unwrap();
         }
+        let android_ffmpeg_dir = dest_dir.join("ffmpeg");
+        if android_ffmpeg_dir.is_dir() {
+            if let Ok(entries) = fs::read_dir(&android_ffmpeg_dir) {
+                for entry in entries.filter_map(Result::ok) {
+                    let path = entry.path();
+                    if path.extension().and_then(|s| s.to_str()) == Some("so") {
+                        let _ = fs::copy(&path, jni_libs_dir.join(path.file_name().unwrap()));
+                    }
+                }
+            }
+        }
 
         println!("cargo:rustc-env=ORT_LIB_PATH={}", dest_dir.display());
         println!("cargo:rustc-link-search=native={}", dest_dir.display());

@@ -1,4 +1,3 @@
-#[cfg(not(target_os = "android"))]
 use crate::app::settings::load_settings;
 use crate::app::state::{AppState, PreviewTarget};
 #[cfg(target_os = "android")]
@@ -7,7 +6,8 @@ use crate::render::gpu::display::PlatformSurface;
 use crate::render::gpu::display::WGPU_DISPLAY_FAILED;
 use crate::render::gpu::display::WgpuDisplay;
 #[cfg(not(target_os = "android"))]
-use crate::render::gpu::display::{build_wgpu_display, surface_for_window};
+use crate::render::gpu::display::surface_for_window;
+use crate::render::gpu::display::build_wgpu_display;
 use crate::render::gpu::pipelines::GpuPipelines;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -22,6 +22,14 @@ pub fn current_gpu_context(state: &AppState) -> Option<GpuContext> {
 }
 
 static GPU_DEVICE_LOST: AtomicBool = AtomicBool::new(false);
+
+pub fn mark_gpu_device_lost() {
+    GPU_DEVICE_LOST.store(true, Ordering::Release);
+    DECODE_DEVICE_LOST.store(true, Ordering::Release);
+    if let Ok(mut slot) = DECODE_GPU.lock() {
+        *slot = None;
+    }
+}
 
 static APP_HANDLE: OnceLock<tauri::AppHandle> = OnceLock::new();
 
@@ -249,11 +257,27 @@ pub fn get_or_init_gpu_context(
     };
 
     #[cfg(target_os = "android")]
-    let surface_opt: Option<(wgpu::Surface, PlatformSurface)> = None;
+    let surface_opt: Option<(wgpu::Surface<'static>, PlatformSurface, (u32, u32))> = {
+        let settings = load_settings(app_handle.clone()).unwrap_or_default();
+        if settings.use_wgpu_renderer.unwrap_or(true)
+            && let Some((window, width, height)) =
+                crate::platform::android::current_android_surface()
+        {
+            match instance.create_surface(window.clone()) {
+                Ok(surface) => Some((surface, Some(window), (width.max(1), height.max(1)))),
+                Err(e) => {
+                    log::warn!("Android failed to create WGPU surface: {}", e);
+                    None
+                }
+            }
+        } else {
+            None
+        }
+    };
 
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
-        compatible_surface: surface_opt.as_ref().map(|(surface, _)| surface),
+        compatible_surface: surface_opt.as_ref().map(|entry| &entry.0),
         ..Default::default()
     }))
     .map_err(|e| {
@@ -315,7 +339,18 @@ pub fn get_or_init_gpu_context(
     };
 
     #[cfg(target_os = "android")]
-    let display_opt = None;
+    let display_opt = if let Some((surface, platform, (w, h))) = surface_opt {
+        let size = tauri::PhysicalSize::new(w, h);
+        match build_wgpu_display(surface, &adapter, &device, &queue, size, false, platform) {
+            Ok(display) => Some(display),
+            Err(e) => {
+                log::warn!("Android build_wgpu_display failed, falling back to compute-only: {}", e);
+                None
+            }
+        }
+    } else {
+        None
+    };
 
     let new_context = GpuContext {
         instance,

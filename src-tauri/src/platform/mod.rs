@@ -1,4 +1,6 @@
 pub mod android;
+#[cfg(target_os = "android")]
+pub mod android_observability;
 pub mod haptics;
 #[cfg(target_os = "linux")]
 pub mod linux_graphics;

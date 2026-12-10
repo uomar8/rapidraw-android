@@ -22,3 +22,9 @@
 
 # Keep rustls-platform-verifier JNI classes
 -keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }
+
+# Keep RapidRAW Android shell, JNI callbacks, and @JavascriptInterface bridge
+-keep class io.github.CyberTimon.RapidRAW.** { *; }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

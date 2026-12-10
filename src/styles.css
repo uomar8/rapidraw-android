@@ -882,4 +882,29 @@
     width: 24px;
     height: 24px;
   }
+
+  .slider-input::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+  }
+
+  .slider-input::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+  }
 }
+
+:root {
+  --android-inset-top: 0px;
+  --android-inset-right: 0px;
+  --android-inset-bottom: 0px;
+  --android-inset-left: 0px;
+}
+
+html,
+body,
+#root {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+

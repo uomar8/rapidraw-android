@@ -92,15 +92,28 @@ pub fn save_image_with_metadata(
 
     #[cfg(target_os = "android")]
     {
-        let file_name = output_path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| "Missing Android export file name".to_string())?;
-        crate::platform::android::save_image_bytes_to_android_gallery(
-            file_name,
-            mime_type_for_extension(&extension),
-            &image_bytes,
-        )?;
+        let mut wrote_posix = false;
+        if output_path.is_absolute()
+            && let Some(parent) = output_path.parent()
+            && std::fs::create_dir_all(parent).is_ok()
+            && std::fs::write(output_path, &image_bytes).is_ok()
+        {
+            crate::platform::android::notify_android_media_scanner(
+                &output_path.to_string_lossy(),
+            );
+            wrote_posix = true;
+        }
+        if !wrote_posix {
+            let file_name = output_path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or_else(|| "Missing Android export file name".to_string())?;
+            crate::platform::android::save_image_bytes_to_android_gallery(
+                file_name,
+                mime_type_for_extension(&extension),
+                &image_bytes,
+            )?;
+        }
     }
 
     #[cfg(not(target_os = "android"))]
@@ -122,6 +135,9 @@ pub fn mime_type_for_extension(extension: &str) -> &'static str {
         "jpg" | "jpeg" => "image/jpeg",
         "png" => "image/png",
         "webp" => "image/webp",
+        "avif" => "image/avif",
+        "heic" => "image/heic",
+        "heif" => "image/heif",
         "bmp" => "image/bmp",
         "gif" => "image/gif",
         "tif" | "tiff" => "image/tiff",

@@ -101,6 +101,10 @@ import { useProductivityActions } from './hooks/useProductivityActions';
 
 import { useAppInitialization } from './hooks/useAppInitialization';
 import { useAndroidBackHandler } from './hooks/useAndroidBackHandler';
+import { useAdaptiveLayout } from './hooks/useAdaptiveLayout';
+import MobileSourcesDrawer from './components/mobile/MobileSourcesDrawer';
+import { consumeAndroidLaunchUri, setAndroidWebViewTransparent } from './utils/androidBridge';
+import { debouncedSave } from './store/useEditorStore';
 import './i18n';
 
 import { Invokes } from './types/invokes';
@@ -265,6 +269,7 @@ function App() {
     compactEditorPanelHeightOverride,
     activePanel,
     activeLayoutDragItem,
+    isMobileSourcesDrawerOpen,
     isSettingsOpen,
     setUI,
     setPanel,
@@ -284,6 +289,7 @@ function App() {
       compactEditorPanelHeightOverride: state.compactEditorPanelHeightOverride,
       activePanel: usableActivePanel(state),
       activeLayoutDragItem: state.activeLayoutDragItem,
+      isMobileSourcesDrawerOpen: state.isMobileSourcesDrawerOpen,
       isSettingsOpen: state.isSettingsOpen,
       setUI: state.setUI,
       setPanel: state.setPanel,
@@ -292,6 +298,7 @@ function App() {
       dockFilmstripToBottom: state.dockFilmstripToBottom,
     })),
   );
+  const adaptiveLayout = useAdaptiveLayout();
 
   const { rootPaths, currentFolderPath, expandedFolders, multiSelectedPaths, setLibrary } = useLibraryStore(
     useShallow((state) => ({
@@ -980,6 +987,81 @@ function App() {
   const shouldHideFolderTree = useCompactPanels || useWidePanels;
   const isWgpuActive =
     activeView === 'editor' && appSettings?.useWgpuRenderer !== false && !!selectedImage && wgpuPhase === 'live';
+
+  useEffect(() => {
+    if (!isAndroid) return;
+    setAndroidWebViewTransparent(isWgpuActive);
+    const bg = isWgpuActive ? 'transparent' : '';
+    document.documentElement.style.backgroundColor = bg;
+    document.body.style.backgroundColor = bg;
+  }, [isAndroid, isWgpuActive]);
+
+  useEffect(() => {
+    if (!isAndroid) return;
+    (window as any).__onAndroidPause = () => {
+      try {
+        debouncedSave.flush();
+      } catch {
+        // Ignore flush errors on pause
+      }
+      const { appSettings: latestSettings, handleSettingsChange: saveSettings } = useSettingsStore.getState();
+      if (latestSettings) {
+        saveSettings(latestSettings).catch(() => {});
+      }
+    };
+    return () => {
+      delete (window as any).__onAndroidPause;
+    };
+  }, [isAndroid]);
+
+  useEffect(() => {
+    if (!isAndroid) return;
+    const openUri = (uri: string | null | undefined) => {
+      const trimmed = uri?.trim();
+      if (!trimmed) return;
+      useProcessStore.getState().setProcess({ filesToOpen: { paths: [trimmed], skipped: 0 } });
+    };
+    openUri(consumeAndroidLaunchUri());
+    const onOpenUriEvent = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      openUri(detail);
+    };
+    window.addEventListener('android-open-uri', onOpenUriEvent);
+    return () => {
+      window.removeEventListener('android-open-uri', onOpenUriEvent);
+    };
+  }, [isAndroid]);
+
+  const handleOpenQuickRoot = useCallback(
+    async (selectedPath: string) => {
+      const { appSettings: curSettings, handleSettingsChange: saveSettings } = useSettingsStore.getState();
+      const { rootPaths: curRoots, setLibrary: updateLib } = useLibraryStore.getState();
+      if (!curRoots.includes(selectedPath)) {
+        const nextRoots = [...curRoots, selectedPath];
+        updateLib({ rootPaths: nextRoots });
+        if (curSettings) {
+          await saveSettings({ ...curSettings, rootFolders: nextRoots } as any);
+        }
+        updateLib({ isTreeLoading: true });
+        try {
+          const newTree = await invoke(Invokes.GetFolderTree, {
+            path: selectedPath,
+            expandedFolders: [selectedPath],
+            showImageCounts:
+              curSettings?.enableFolderImageCounts || curSettings?.folderTreeSort?.key === 'imageCount',
+          });
+          updateLib({ folderTrees: [...useLibraryStore.getState().folderTrees, newTree] });
+        } catch (err) {
+          toast.error(`Failed to load storage root: ${err}`);
+        } finally {
+          updateLib({ isTreeLoading: false });
+        }
+      }
+      await handleSelectSubfolder(selectedPath, true);
+    },
+    [handleSelectSubfolder],
+  );
+
   const useMacWindowShell = osPlatform === 'macos' && !appSettings?.decorations && !isWindowFullScreen && !isFullScreen;
 
   const layoutSensors = useSensors(useSensor(PointerSensor, LAYOUT_SENSOR_OPTIONS));
@@ -1276,6 +1358,8 @@ function App() {
                     handleCopyAdjustments={handleCopyAdjustments}
                     handlePasteAdjustments={handlePasteAdjustments}
                     handleResetAdjustments={handleResetAdjustments}
+                    handleDeleteSelected={handleDeleteSelected}
+                    onOpenSourcesDrawer={() => setUI({ isMobileSourcesDrawerOpen: true })}
                     requestThumbnails={requestThumbnails}
                   />
                 </div>
@@ -1322,6 +1406,25 @@ function App() {
             <FileDropTarget />
           </DndContext>
         </div>
+        {(isAndroid || adaptiveLayout.tier !== 'tablet') && (
+          <MobileSourcesDrawer
+            isOpen={isMobileSourcesDrawerOpen}
+            onClose={() => setUI({ isMobileSourcesDrawerOpen: false })}
+            isAndroid={isAndroid}
+            isResizing={isResizing}
+            isInstantTransition={isInstantTransition}
+            onContextMenu={handleFolderTreeContextMenu}
+            onAlbumContextMenu={handleAlbumTreeContextMenu}
+            onFolderSelect={handleTreeFolderSelect}
+            onSelectAlbum={handleTreeSelectAlbum}
+            onToggleFolder={handleToggleFolder}
+            onOpenFolder={handleOpenFolder}
+            onOpenQuickRoot={handleOpenQuickRoot}
+            onOpenSettings={() => setUI({ isSettingsOpen: true })}
+            onNavBack={handleNavBack}
+            onNavForward={handleNavForward}
+          />
+        )}
         <ProjectThumbnails onRequestThumbnails={requestThumbnails} />
         <AppModals
           handleImageSelect={handleImageSelect}

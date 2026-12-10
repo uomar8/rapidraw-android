@@ -25,8 +25,16 @@ const SWS_HALF_TAP_3: f32 = -0.0140625;
 const SQRT3_HALF: f32 = 0.8660254;
 const INV_SQRT3: f32 = 0.57735027;
 
-fn bilinear(t: texture_2d<f32>, position: vec2<f32>) -> vec4<f32> {
-    return tap_sample(t, tap_from(position - 0.5, textureDimensions(t)));
+fn bilinear_t0(position: vec2<f32>) -> vec4<f32> {
+    return tap_sample_t0(tap_from(position - 0.5, textureDimensions(t0)));
+}
+
+fn bilinear_t1(position: vec2<f32>) -> vec4<f32> {
+    return tap_sample_t1(tap_from(position - 0.5, textureDimensions(t1)));
+}
+
+fn bilinear_t2(position: vec2<f32>) -> vec4<f32> {
+    return tap_sample_t2(tap_from(position - 0.5, textureDimensions(t2)));
 }
 
 fn centre(id: vec3<u32>) -> vec2<f32> {
@@ -121,7 +129,7 @@ fn vc_composite(@builtin(global_invocation_id) id: vec3<u32>) {
     var sum = vec4<f32>(0.0);
     for (var j = 0u; j < taps.y; j++) {
         for (var i = 0u; i < taps.x; i++) {
-            sum += bilinear(t1, first + f32(i) * step_x + f32(j) * step_y);
+            sum += bilinear_t1(first + f32(i) * step_x + f32(j) * step_y);
         }
     }
     let layer = sum * (coverage / f32(taps.x * taps.y));
@@ -166,24 +174,37 @@ fn vc_pin(@builtin(global_invocation_id) id: vec3<u32>) {
     var sum = vec4<f32>(0.0);
     for (var j = 0u; j < taps.y; j++) {
         for (var i = 0u; i < taps.x; i++) {
-            sum += bilinear(t1, first + f32(i) * step_x + f32(j) * step_y);
+            sum += bilinear_t1(first + f32(i) * step_x + f32(j) * step_y);
         }
     }
     let layer = sum * (coverage / f32(taps.x * taps.y));
     textureStore(out_f16, id.xy, blend(canvas, layer, params.modes[0].x));
 }
 
-fn mirrored(t: texture_2d<f32>, position: vec2<f32>) -> vec4<f32> {
-    let size = vec2<f32>(textureDimensions(t));
+fn mirrored_t0(position: vec2<f32>) -> vec4<f32> {
+    let size = vec2<f32>(textureDimensions(t0));
     let folded = position - 2.0 * size * floor(0.5 * position / size);
-    return bilinear(t, size - abs(folded - size));
+    return bilinear_t0(size - abs(folded - size));
 }
 
-fn zoomed(t: texture_2d<f32>, p: vec2<f32>, view: vec4<f32>, angle: f32) -> vec4<f32> {
-    let middle = 0.5 * vec2<f32>(textureDimensions(t));
+fn mirrored_t1(position: vec2<f32>) -> vec4<f32> {
+    let size = vec2<f32>(textureDimensions(t1));
+    let folded = position - 2.0 * size * floor(0.5 * position / size);
+    return bilinear_t1(size - abs(folded - size));
+}
+
+fn zoomed_t0(p: vec2<f32>, view: vec4<f32>, angle: f32) -> vec4<f32> {
+    let middle = 0.5 * vec2<f32>(textureDimensions(t0));
     let scaled = (p - middle) * view.x;
     let turned = vec2<f32>(cos(angle) * scaled.x - sin(angle) * scaled.y, sin(angle) * scaled.x + cos(angle) * scaled.y);
-    return mirrored(t, turned + middle - view.yz);
+    return mirrored_t0(turned + middle - view.yz);
+}
+
+fn zoomed_t1(p: vec2<f32>, view: vec4<f32>, angle: f32) -> vec4<f32> {
+    let middle = 0.5 * vec2<f32>(textureDimensions(t1));
+    let scaled = (p - middle) * view.x;
+    let turned = vec2<f32>(cos(angle) * scaled.x - sin(angle) * scaled.y, sin(angle) * scaled.x + cos(angle) * scaled.y);
+    return mirrored_t1(turned + middle - view.yz);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -196,11 +217,11 @@ fn vc_transition(@builtin(global_invocation_id) id: vec3<u32>) {
     if (params.modes[0].x == 1u) {
         weight = clamp((shape.w - dot(p, shape.xy) - shape.z) / feather + 0.5, 0.0, 1.0);
     } else if (params.modes[0].x == 2u) {
-        let matte = clamp(plain_luma(bilinear(t2, p * shape.z).rgb), 0.0, 1.0);
+        let matte = clamp(plain_luma(bilinear_t2(p * shape.z).rgb), 0.0, 1.0);
         weight = smooth_step(shape.x - feather, shape.x + feather, select(matte, 1.0 - matte, params.modes[0].y == 1u));
     }
-    let outgoing = zoomed(t0, p, params.values[0], params.values[3].x);
-    let incoming = zoomed(t1, p, params.values[1], params.values[3].y);
+    let outgoing = zoomed_t0(p, params.values[0], params.values[3].x);
+    let incoming = zoomed_t1(p, params.values[1], params.values[3].y);
     textureStore(out_f16, id.xy, mix(outgoing, incoming, weight));
 }
 
@@ -216,9 +237,9 @@ fn hash(n: vec3<u32>) -> f32 {
 
 fn either(p: vec2<f32>, incoming: bool) -> vec4<f32> {
     if (incoming) {
-        return mirrored(t1, p);
+        return mirrored_t1(p);
     }
-    return mirrored(t0, p);
+    return mirrored_t0(p);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -302,7 +323,7 @@ fn vc_gauss(@builtin(global_invocation_id) id: vec3<u32>) {
 fn vc_blur_mix(@builtin(global_invocation_id) id: vec3<u32>) {
     if (outside(id)) { return; }
     let c = textureLoad(t0, id.xy, 0);
-    let blurred = bilinear(t1, centre(id) * params.values[0].x);
+    let blurred = bilinear_t1(centre(id) * params.values[0].x);
     let weights = params.values[1];
     let rgb = max(c.rgb * weights.x + blurred.rgb * weights.y, vec3<f32>(0.0));
     textureStore(out_f16, id.xy, vec4<f32>(rgb, c.a * weights.z + blurred.a * weights.w));
@@ -372,7 +393,7 @@ fn vc_text_highlight(@builtin(global_invocation_id) id: vec3<u32>) {
 fn vc_cutout(@builtin(global_invocation_id) id: vec3<u32>) {
     if (outside(id)) { return; }
     let scale = vec2<f32>(textureDimensions(t1)) / vec2<f32>(params.grid.dst);
-    let masks = bilinear(t1, centre(id) * scale);
+    let masks = bilinear_t1(centre(id) * scale);
     let c = textureLoad(t0, id.xy, 0);
     if (params.modes[0].x == 0u) {
         textureStore(out_f16, id.xy, c * masks.r);

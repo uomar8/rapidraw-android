@@ -1633,6 +1633,8 @@ const ImageCanvas = memo(
     });
     const [straightenLine, setStraightenLine] = useState<any>(null);
     const isStraightening = useRef(false);
+    const activePenPressureRef = useRef<number | null>(null);
+    const lastPenSeenAtRef = useRef<number>(0);
 
     const [displayState, setDisplayState] = useState({
       base: finalPreviewUrl || selectedImage.thumbnailUrl,
@@ -2662,6 +2664,10 @@ const ImageCanvas = memo(
         if (e.evt && typeof e.evt.button === 'number' && e.evt.button !== 0) {
           return;
         }
+        const isTouchEvent = Boolean(e.evt?.touches || e.evt?.pointerType === 'touch');
+        if (isTouchEvent && Date.now() - lastPenSeenAtRef.current < 500) {
+          return;
+        }
 
         const toolPanel = usableActivePanel(useUIStore.getState());
         const playing = isPlaybackRunning();
@@ -2887,8 +2893,10 @@ const ImageCanvas = memo(
             setLiveCloneLines(targetLines);
           }
 
+          const penScale =
+            activePenPressureRef.current !== null ? 0.4 + 0.6 * activePenPressureRef.current : 1;
           const newLine: DrawnLine = {
-            brushSize: isBrushActive && brushSettings?.size ? brushStageSize : 2,
+            brushSize: isBrushActive && brushSettings?.size ? brushStageSize * penScale : 2,
             points: [pos],
             tool: effectiveTool,
           };
@@ -3155,9 +3163,11 @@ const ImageCanvas = memo(
             }
           } else if ((isLiquifyActive || isRetouchActive) && activeId) {
             const { scale } = imageRenderSize;
+            const penScale =
+              activePenPressureRef.current !== null ? 0.4 + 0.6 * activePenPressureRef.current : 1;
 
             const imageSpaceLine: DrawnLine = {
-              brushSize: brushImageSpaceSize,
+              brushSize: brushImageSpaceSize * penScale,
               feather: strokeFeather,
               flow: activeLineFlow,
               points: updatedLine.points.map((p: Coord) => ({
@@ -3184,9 +3194,11 @@ const ImageCanvas = memo(
             });
           } else if (activeSubMask && isBrushActive) {
             const { scale } = imageRenderSize;
+            const penScale =
+              activePenPressureRef.current !== null ? 0.4 + 0.6 * activePenPressureRef.current : 1;
 
             const imageSpaceLine: DrawnLine = {
-              brushSize: brushImageSpaceSize,
+              brushSize: brushImageSpaceSize * penScale,
               feather: strokeFeather,
               flow: activeLineFlow,
               points: updatedLine.points.map((p: Coord) => ({
@@ -3433,7 +3445,8 @@ const ImageCanvas = memo(
 
       if (isBrushActive) {
         const imageSpaceLine: DrawnLine = {
-          brushSize: brushImageSpaceSize,
+          brushSize:
+            brushSettings?.size && line.brushSize > 2 ? line.brushSize / (scale || 1) : brushImageSpaceSize,
           feather: strokeFeather,
           flow: activeLineFlow,
           points: line.points.map((p: Coord) => ({
@@ -3909,6 +3922,48 @@ const ImageCanvas = memo(
                   imageRenderSize.height > 0 && (
                     <div
                       ref={maskStageWrapperRef}
+                      onPointerDownCapture={(e) => {
+                        if (e.pointerType === 'pen') {
+                          lastPenSeenAtRef.current = Date.now();
+                          activePenPressureRef.current = Math.max(0.25, Math.min(1, e.pressure || 0.5));
+                        } else {
+                          activePenPressureRef.current = null;
+                        }
+                      }}
+                      onPointerMoveCapture={(e) => {
+                        if (e.pointerType === 'pen') {
+                          lastPenSeenAtRef.current = Date.now();
+                          if (e.buttons > 0) {
+                            activePenPressureRef.current = Math.max(0.25, Math.min(1, e.pressure || 0.5));
+                          } else if (isToolActive) {
+                            const stage = drawingStageRef.current;
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const pos = stage
+                              ? getCanvasPointer(stage)
+                              : { x: e.clientX - rect.left, y: e.clientY - rect.top };
+                            if (pos) {
+                              cursorPreviewPosRef.current = pos;
+                              setIsCursorPreviewVisible(true);
+                              const cursorNode = cursorPreviewRef.current;
+                              if (cursorNode) {
+                                cursorNode.position(pos);
+                                cursorNode.getLayer()?.batchDraw();
+                              }
+                            }
+                          }
+                        }
+                      }}
+                      onPointerUpCapture={(e) => {
+                        if (e.pointerType === 'pen') {
+                          lastPenSeenAtRef.current = Date.now();
+                          activePenPressureRef.current = null;
+                        }
+                      }}
+                      onPointerCancelCapture={(e) => {
+                        if (e.pointerType === 'pen') {
+                          activePenPressureRef.current = null;
+                        }
+                      }}
                       style={{
                         position: 'absolute',
                         inset: 0,

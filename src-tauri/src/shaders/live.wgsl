@@ -24,16 +24,22 @@ fn frame_at(p: vec2<i32>) -> vec4<f32> {
 }
 
 fn source_at(p: vec2<i32>) -> vec4<f32> {
-    return tap_sample(t0, tap_from(vec2<f32>(p) + params.offset, params.frame));
+    return tap_sample_t0(tap_from(vec2<f32>(p) + params.offset, params.frame));
 }
 
-fn mask_texel(mask: texture_2d<f32>, p: vec2<i32>) -> f32 {
-    let size = vec2<i32>(textureDimensions(mask));
+fn mask_texel_t1(p: vec2<i32>) -> f32 {
+    let size = vec2<i32>(textureDimensions(t1));
     if (any(p < vec2<i32>(0)) || any(p >= size)) { return 0.0; }
-    return textureLoad(mask, p, 0).r;
+    return textureLoad(t1, p, 0).r;
 }
 
-fn brush_alpha(mask: texture_2d<f32>, p: vec2<i32>) -> f32 {
+fn mask_texel_t4(p: vec2<i32>) -> f32 {
+    let size = vec2<i32>(textureDimensions(t4));
+    if (any(p < vec2<i32>(0)) || any(p >= size)) { return 0.0; }
+    return textureLoad(t4, p, 0).r;
+}
+
+fn brush_alpha_t1(p: vec2<i32>) -> f32 {
     let w = vec2<f32>(p);
     let row0 = params.to_mask[0];
     let row1 = params.to_mask[1];
@@ -41,13 +47,26 @@ fn brush_alpha(mask: texture_2d<f32>, p: vec2<i32>) -> f32 {
     let base = floor(c);
     let t = c - base;
     let q = vec2<i32>(base);
-    let top = mix(mask_texel(mask, q), mask_texel(mask, q + vec2<i32>(1, 0)), t.x);
-    let bottom = mix(mask_texel(mask, q + vec2<i32>(0, 1)), mask_texel(mask, q + vec2<i32>(1, 1)), t.x);
+    let top = mix(mask_texel_t1(q), mask_texel_t1(q + vec2<i32>(1, 0)), t.x);
+    let bottom = mix(mask_texel_t1(q + vec2<i32>(0, 1)), mask_texel_t1(q + vec2<i32>(1, 1)), t.x);
+    return mix(top, bottom, t.y);
+}
+
+fn brush_alpha_t4(p: vec2<i32>) -> f32 {
+    let w = vec2<f32>(p);
+    let row0 = params.to_mask[0];
+    let row1 = params.to_mask[1];
+    let c = vec2<f32>(dot(row0.xy, w) + row0.z, dot(row1.xy, w) + row1.z);
+    let base = floor(c);
+    let t = c - base;
+    let q = vec2<i32>(base);
+    let top = mix(mask_texel_t4(q), mask_texel_t4(q + vec2<i32>(1, 0)), t.x);
+    let bottom = mix(mask_texel_t4(q + vec2<i32>(0, 1)), mask_texel_t4(q + vec2<i32>(1, 1)), t.x);
     return mix(top, bottom, t.y);
 }
 
 fn alpha_at(p: vec2<i32>) -> f32 {
-    return brush_alpha(t1, p);
+    return brush_alpha_t1(p);
 }
 
 fn toe_log(c: vec3<f32>) -> vec3<f32> {
@@ -116,7 +135,7 @@ fn lv_pull(@builtin(global_invocation_id) id: vec3<u32>) {
     var coarse = vec3<f32>(0.0);
     if (params.coarsest == 0u) {
         let at = (vec2<f32>(id.xy) + 0.5) * 0.5 - 0.5;
-        coarse = tap_sample(t1, tap_from(at, params.grid.src)).rgb;
+        coarse = tap_sample_t1(tap_from(at, params.grid.src)).rgb;
     }
     textureStore(out_f32, id.xy, vec4<f32>(coarse, 0.0));
 }
@@ -282,7 +301,7 @@ fn fill_texel(p: vec2<i32>) -> vec2<f32> {
         dot(params.to_field[0].xy, w) + params.to_field[0].z,
         dot(params.to_field[1].xy, w) + params.to_field[1].z,
     );
-    return tap_sample(t2, tap_from(g, textureDimensions(t2))).xy;
+    return tap_sample_t2(tap_from(g, textureDimensions(t2))).xy;
 }
 
 fn inside_fill(t: vec2<f32>) -> bool {
@@ -291,7 +310,7 @@ fn inside_fill(t: vec2<f32>) -> bool {
 }
 
 fn fill_at(t: vec2<f32>) -> vec4<f32> {
-    return tap_sample(t1, tap_from(t, textureDimensions(t1)));
+    return tap_sample_t1(tap_from(t, textureDimensions(t1)));
 }
 
 fn fill_color(texel: vec4<f32>) -> vec3<f32> {
@@ -304,7 +323,7 @@ fn fill_color(texel: vec4<f32>) -> vec3<f32> {
 }
 
 fn fill_alpha(p: vec2<i32>, texel: vec4<f32>) -> f32 {
-    return texel.a * brush_alpha(t4, p);
+    return texel.a * brush_alpha_t4(p);
 }
 
 @compute @workgroup_size(8, 8, 1)

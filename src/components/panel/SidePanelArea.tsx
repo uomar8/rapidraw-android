@@ -347,19 +347,36 @@ export default function SidePanelArea({
               <div className="absolute inset-0 overflow-y-auto custom-scrollbar">{renderPanel(activePanel)}</div>
             )}
           </div>
-          <MobilePanelSwitcher
-            activePanel={activePanel}
-            onPanelSelect={(id) => {
-              setPanel(id);
-              if (isCollapsed) {
+          <div className="flex flex-col h-full shrink-0 border-l border-surface">
+            <button
+              type="button"
+              onClick={() =>
                 setUI((s) => ({
-                  uiVisibility: { ...s.uiVisibility, rightPanel: true },
-                  rightPanelWidth: getReopenedPanelWidth(s.rightPanelWidth),
-                }));
+                  uiVisibility: { ...s.uiVisibility, rightPanel: !isCollapsed ? false : true },
+                  rightPanelWidth: isCollapsed ? getReopenedPanelWidth(s.rightPanelWidth) : s.rightPanelWidth,
+                }))
               }
-            }}
-            placement="right"
-          />
+              className="min-h-[44px] w-full flex items-center justify-center text-xs font-medium text-text-secondary hover:text-text-primary active:bg-surface border-b border-surface"
+              aria-label={isCollapsed ? 'Expand side panel' : 'Collapse side panel'}
+            >
+              {isCollapsed ? '‹' : '›'}
+            </button>
+            <div className="flex-1 min-h-0">
+              <MobilePanelSwitcher
+                activePanel={activePanel}
+                onPanelSelect={(id) => {
+                  setPanel(id);
+                  if (isCollapsed) {
+                    setUI((s) => ({
+                      uiVisibility: { ...s.uiVisibility, rightPanel: true },
+                      rightPanelWidth: getReopenedPanelWidth(s.rightPanelWidth),
+                    }));
+                  }
+                }}
+                placement="right"
+              />
+            </div>
+          </div>
         </div>
       </div>
     );
