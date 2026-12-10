@@ -678,12 +678,15 @@ const resolveVideoOutputs = async (paths: Array<string>, options: VideoOutputOpt
     const chosen = await chooseOutputFile(names[0], extension, options.lastExportPath);
     return chosen ? { outputs: [chosen], folder: folderOf(chosen) } : null;
   }
-  const folder = await open({
-    title: i18n.t('video.export.selectFolder', { count: paths.length }),
-    directory: true,
-    defaultPath: options.lastExportPath ?? undefined,
-  });
-  if (typeof folder !== 'string') return null;
+  const { isAndroidBridgeAvailable, pickAndroidDirectory } = await import('../utils/androidBridge');
+  const folder = isAndroidBridgeAvailable()
+    ? await pickAndroidDirectory()
+    : await open({
+        title: i18n.t('video.export.selectFolder', { count: paths.length }),
+        directory: true,
+        defaultPath: options.lastExportPath ?? undefined,
+      });
+  if (typeof folder !== 'string' || !folder) return null;
   return { outputs: inFolder(folder), folder };
 };
 

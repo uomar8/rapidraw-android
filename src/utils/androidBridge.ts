@@ -17,6 +17,7 @@ export interface NativeAndroidBridge {
   performHaptic?: (kind: string) => void;
   consumeLaunchUri?: () => string;
   getVersionLabel?: () => string;
+  pickDirectory?: () => void;
 }
 
 declare global {
@@ -97,4 +98,30 @@ export async function listAndroidStorageRoots(): Promise<AndroidStorageRoot[]> {
   } catch {
     return [];
   }
+}
+
+export function pickAndroidDirectory(): Promise<string | null> {
+  const bridge = getBridge();
+  if (!bridge?.pickDirectory) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: string | null) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('android-dir-picked', onPicked);
+      resolve(value);
+    };
+    const onPicked = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      finish(typeof detail === 'string' && detail.trim().length > 0 ? detail.trim() : null);
+    };
+    window.addEventListener('android-dir-picked', onPicked, { once: true });
+    try {
+      bridge.pickDirectory?.();
+    } catch {
+      finish(null);
+    }
+  });
 }

@@ -119,7 +119,7 @@ export default function MobileLibraryBar({
 
       {multiSelectedPaths.length > 0 && (
         <div
-          className="fixed left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-bg-secondary/95 backdrop-blur-md border border-border-color/60 shadow-2xl"
+          className="fixed left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-bg-secondary border border-border-color/60 shadow-2xl"
           style={{ bottom: 'calc(max(12px, var(--android-inset-bottom, 0px)) + 8px)' }}
         >
           <span className="px-2 text-xs font-semibold text-text-primary whitespace-nowrap">

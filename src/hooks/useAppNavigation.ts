@@ -567,12 +567,16 @@ export function useAppNavigation({ clearThumbnailQueue, refs }: AppNavigationPro
   );
 
   const handleOpenFolder = useCallback(async () => {
-    const isAndroid = useSettingsStore.getState().osPlatform === 'android';
+    const { isAndroidBridgeAvailable, pickAndroidDirectory } = await import('../utils/androidBridge');
+    const isAndroid = useSettingsStore.getState().osPlatform === 'android' || isAndroidBridgeAvailable();
 
     try {
       let selectedPath = '';
       if (isAndroid) {
-        selectedPath = await invoke<string>(Invokes.GetOrCreateInternalLibraryRoot);
+        const picked = await pickAndroidDirectory();
+        if (picked) {
+          selectedPath = picked;
+        }
       } else {
         const selected = await open({ directory: true, multiple: false, defaultPath: await homeDir() });
         if (typeof selected === 'string') {

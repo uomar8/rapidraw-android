@@ -7,7 +7,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.Settings
+import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -19,6 +21,7 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -35,6 +38,27 @@ class MainActivity : TauriActivity() {
   private var vulkanSurfaceView: SurfaceView? = null
   private val surfaceExecutor = Executors.newSingleThreadExecutor()
   private val pendingLaunchUri = AtomicReference<String?>(null)
+
+  private val folderPickerLauncher = registerForActivityResult(
+    ActivityResultContracts.OpenDocumentTree()
+  ) { uri: Uri? ->
+    val resolvedPath = if (uri != null) {
+      runCatching {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        contentResolver.takePersistableUriPermission(uri, flags)
+      }
+      resolveTreeUriToPath(uri) ?: ""
+    } else {
+      ""
+    }
+    val escaped = resolvedPath.replace("\\", "\\\\").replace("'", "\\'")
+    webView?.post {
+      webView?.evaluateJavascript(
+        "window.dispatchEvent(new CustomEvent('android-dir-picked', { detail: '$escaped' }))",
+        null
+      )
+    }
+  }
 
   private external fun nativeInitObservability(
     extFilesDir: String,
@@ -145,7 +169,7 @@ class MainActivity : TauriActivity() {
     webView.settings.useWideViewPort = true
     webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
 
-    attachVulkanSurfaceBehindWebView(webView)
+    webView.post { attachVulkanSurfaceBehindWebView(webView) }
 
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
@@ -159,7 +183,9 @@ class MainActivity : TauriActivity() {
 
   private fun attachVulkanSurfaceBehindWebView(webView: WebView) {
     if (vulkanSurfaceView != null) return
-    val parent = webView.parent as? ViewGroup ?: return
+    val parent = (webView.parent as? ViewGroup)
+      ?: findViewById<ViewGroup>(android.R.id.content)
+      ?: return
     rootContainer = parent
 
     val surfaceView = SurfaceView(this).apply {
@@ -174,6 +200,7 @@ class MainActivity : TauriActivity() {
           val surface = holder.surface
           val w = width.coerceAtLeast(1)
           val h = height.coerceAtLeast(1)
+          Log.i("RapidRAW", "Vulkan SurfaceView surfaceCreated ${w}x${h}")
           surfaceExecutor.execute {
             runCatching { nativeOnSurfaceCreated(surface, w, h) }
           }
@@ -203,6 +230,32 @@ class MainActivity : TauriActivity() {
 
     vulkanSurfaceView = surfaceView
     parent.addView(surfaceView, 0)
+    Log.i("RapidRAW", "Attached Vulkan SurfaceView behind WebView in ${parent.javaClass.simpleName}")
+  }
+
+  private fun resolveTreeUriToPath(treeUri: Uri): String? {
+    return runCatching {
+      val docId = DocumentsContract.getTreeDocumentId(treeUri) ?: return null
+      val colonIdx = docId.indexOf(':')
+      val volume = if (colonIdx >= 0) docId.substring(0, colonIdx) else docId
+      val relPath = if (colonIdx >= 0) docId.substring(colonIdx + 1).trimStart('/') else ""
+      when {
+        volume.equals("primary", ignoreCase = true) -> {
+          val base = Environment.getExternalStorageDirectory().absolutePath
+          if (relPath.isEmpty()) base else "$base/$relPath"
+        }
+        volume.equals("home", ignoreCase = true) -> {
+          val base = File(Environment.getExternalStorageDirectory(), "Documents").absolutePath
+          if (relPath.isEmpty()) base else "$base/$relPath"
+        }
+        volume.equals("raw", ignoreCase = true) -> relPath.ifEmpty { null }
+        volume.isNotEmpty() -> {
+          val base = "/storage/$volume"
+          if (relPath.isEmpty()) base else "$base/$relPath"
+        }
+        else -> null
+      }
+    }.getOrNull()
   }
 
   override fun onPause() {
@@ -244,6 +297,22 @@ class MainActivity : TauriActivity() {
           )
           runCatching { startActivity(intent) }.onFailure {
             startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+          }
+        }
+      }
+    }
+
+    @JavascriptInterface
+    fun pickDirectory() {
+      runOnUiThread {
+        runCatching {
+          folderPickerLauncher.launch(null)
+        }.onFailure {
+          webView?.post {
+            webView?.evaluateJavascript(
+              "window.dispatchEvent(new CustomEvent('android-dir-picked', { detail: '' }))",
+              null
+            )
           }
         }
       }

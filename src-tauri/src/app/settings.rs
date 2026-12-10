@@ -935,7 +935,13 @@ impl Default for AppSettings {
             last_root_path: None,
             root_folders: Vec::new(),
             pinned_folders: Vec::new(),
+            #[cfg(target_os = "android")]
+            small_thumbnail_resolution: Some(360),
+            #[cfg(not(target_os = "android"))]
             small_thumbnail_resolution: Some(480),
+            #[cfg(target_os = "android")]
+            medium_thumbnail_resolution: Some(768),
+            #[cfg(not(target_os = "android"))]
             medium_thumbnail_resolution: Some(1280),
             #[cfg(target_os = "android")]
             editor_preview_resolution: Some(1280),

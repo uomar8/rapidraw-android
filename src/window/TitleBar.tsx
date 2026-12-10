@@ -40,6 +40,15 @@ export default function TitleBar() {
   }, []);
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && (window as { AndroidBridge?: unknown }).AndroidBridge) {
+      return;
+    }
+    try {
+      if (platform() === 'android') return;
+    } catch {
+      // Fall through on desktop
+    }
+
     const updateMaximizedState = async () => {
       try {
         const max = await appWindow.isMaximized();
@@ -51,12 +60,13 @@ export default function TitleBar() {
 
     updateMaximizedState();
 
-    let unlisten: () => void;
+    let unlisten: (() => void) | undefined;
     appWindow
       .onResized(() => {
         updateMaximizedState();
       })
-      .then((u) => (unlisten = u));
+      .then((u) => (unlisten = u))
+      .catch(() => {});
 
     return () => {
       if (unlisten) unlisten();

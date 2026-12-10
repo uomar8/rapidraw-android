@@ -90,7 +90,7 @@ export default function MobileSourcesDrawer({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            className="fixed inset-0 bg-black/60 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-black/70"
             onClick={onClose}
           />
 
