@@ -342,6 +342,11 @@ pub fn run() {
                     std::env::set_var("ORT_DYLIB_PATH", &ort_library_path);
                     cli_println!("Set ORT_DYLIB_PATH to: {}", ort_library_path.display());
                 }
+
+                #[cfg(target_os = "android")]
+                {
+                    std::env::set_var("ORT_DYLIB_PATH", "libonnxruntime.so");
+                }
             }
 
             setup_logging(&app_handle);

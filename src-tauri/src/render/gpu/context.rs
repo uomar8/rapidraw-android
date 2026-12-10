@@ -257,23 +257,7 @@ pub fn get_or_init_gpu_context(
     };
 
     #[cfg(target_os = "android")]
-    let surface_opt: Option<(wgpu::Surface<'static>, PlatformSurface, (u32, u32))> = {
-        let settings = load_settings(app_handle.clone()).unwrap_or_default();
-        if settings.use_wgpu_renderer.unwrap_or(true)
-            && let Some((window, width, height)) =
-                crate::platform::android::current_android_surface()
-        {
-            match instance.create_surface(window.clone()) {
-                Ok(surface) => Some((surface, Some(window), (width.max(1), height.max(1)))),
-                Err(e) => {
-                    log::warn!("Android failed to create WGPU surface: {}", e);
-                    None
-                }
-            }
-        } else {
-            None
-        }
-    };
+    let surface_opt: Option<(wgpu::Surface<'static>, PlatformSurface, (u32, u32))> = None;
 
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,

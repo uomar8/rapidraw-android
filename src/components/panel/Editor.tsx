@@ -12,6 +12,7 @@ import { Crop, PercentCrop } from 'react-image-crop';
 import { Loader2 } from 'lucide-react';
 import clsx from 'clsx';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 
 import { getFitRenderSize, ImageDimensions, RenderSize, useImageRenderSize } from '../../hooks/useImageRenderSize';
 import {
@@ -2151,11 +2152,29 @@ export default function Editor({
     syncWgpu();
 
     const container = imageContainerRef.current;
+    const viewport = viewportRef.current;
     const resizeObserver = new ResizeObserver(scheduleSync);
     if (container) {
       resizeObserver.observe(container);
     }
+    if (viewport && viewport !== container) {
+      resizeObserver.observe(viewport);
+    }
     window.addEventListener('resize', scheduleSync);
+
+    let unlistenDisplayChanged: (() => void) | undefined;
+    listen('wgpu-display-changed', () => {
+      lastWgpuTransformRef.current = null;
+      scheduleSync();
+    })
+      .then((unlisten) => {
+        if (!isEffectActive) {
+          unlisten();
+        } else {
+          unlistenDisplayChanged = unlisten;
+        }
+      })
+      .catch(() => {});
 
     return () => {
       isEffectActive = false;
@@ -2163,6 +2182,7 @@ export default function Editor({
         cancelAnimationFrame(wgpuSyncRef.current);
         wgpuSyncRef.current = null;
       }
+      unlistenDisplayChanged?.();
       resizeObserver.disconnect();
       window.removeEventListener('resize', scheduleSync);
     };

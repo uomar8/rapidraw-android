@@ -54,7 +54,7 @@ pub enum DisplayLayer {
 impl Default for DisplayTransform {
     fn default() -> Self {
         Self {
-            rect: [0.0, 0.0, 100.0, 100.0],
+            rect: [-999999.0, -999999.0, 1.0, 1.0],
             clip: [0.0, 0.0, 10000.0, 10000.0],
             window: [1280.0, 720.0],
             image_size: [100.0, 100.0],
@@ -1041,6 +1041,9 @@ pub type PlatformSurface = Option<Arc<crate::platform::android::AndroidSurfaceWi
 pub type PlatformSurface = ();
 
 #[cfg(target_os = "android")]
+static LAST_ANDROID_TRANSFORM: Mutex<Option<DisplayTransform>> = Mutex::new(None);
+
+#[cfg(target_os = "android")]
 pub fn attach_android_surface(
     window: Arc<crate::platform::android::AndroidSurfaceWindow>,
     width: u32,
@@ -1056,9 +1059,16 @@ pub fn attach_android_surface(
     };
     let size = tauri::PhysicalSize::new(width.max(1), height.max(1));
     let mut display_lock = ctx.display.lock().unwrap_or_else(|e| e.into_inner());
-    *display_lock = None;
-    match ctx.instance.create_surface(window.clone()) {
-        Ok(surface) => {
+    if let Some(prev) = display_lock.take() {
+        *LAST_ANDROID_TRANSFORM
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(prev.latest_transform);
+    }
+    let surface_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ctx.instance.create_surface(window.clone())
+    }));
+    match surface_result {
+        Ok(Ok(surface)) => {
             match build_wgpu_display(
                 surface,
                 &ctx.adapter,
@@ -1068,7 +1078,22 @@ pub fn attach_android_surface(
                 false,
                 Some(window),
             ) {
-                Ok(display) => {
+                Ok(mut display) => {
+                    if let Some(saved) = *LAST_ANDROID_TRANSFORM
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                    {
+                        display.latest_transform.rect = saved.rect;
+                        display.latest_transform.clip = saved.clip;
+                        display.latest_transform.window = saved.window;
+                        display.latest_transform.bg_primary = saved.bg_primary;
+                        display.latest_transform.bg_secondary = saved.bg_secondary;
+                        display.latest_transform.pixelated = saved.pixelated;
+                        display.latest_transform.checker = saved.checker;
+                        display.latest_transform.split_origin = saved.split_origin;
+                        display.latest_transform.split_normal = saved.split_normal;
+                        display.latest_transform.split_offset = saved.split_offset;
+                    }
                     *display_lock = Some(display);
                     log::info!(
                         "Android Vulkan SurfaceView attached ({}x{})",
@@ -1084,7 +1109,8 @@ pub fn attach_android_surface(
                 }
             }
         }
-        Err(e) => log::warn!("Android create_surface failed: {}", e),
+        Ok(Err(e)) => log::warn!("Android create_surface failed: {}", e),
+        Err(_) => log::warn!("Android create_surface panicked (surface in use or lost); skipping attach"),
     }
 }
 
@@ -1113,7 +1139,11 @@ pub fn detach_android_surface() {
         return;
     };
     let mut display_lock = ctx.display.lock().unwrap_or_else(|e| e.into_inner());
-    *display_lock = None;
+    if let Some(prev) = display_lock.take() {
+        *LAST_ANDROID_TRANSFORM
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(prev.latest_transform);
+    }
     log::info!("Android Vulkan SurfaceView detached");
 }
 

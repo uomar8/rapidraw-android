@@ -601,7 +601,17 @@ static ENVIRONMENT: OnceCell<Environment> = OnceCell::new();
 
 fn environment() -> ort::Result<&'static Environment> {
     ENVIRONMENT.get_or_try_init(|| {
-        let environment = ort::init().with_name("AI").with_telemetry(false).build()?;
+        let environment = ort::init()
+            .with_name("AI")
+            .with_telemetry(false)
+            .build()
+            .inspect_err(|e| {
+                log::error!(
+                    "Failed to initialize ONNX Runtime (ORT_DYLIB_PATH={:?}): {}",
+                    std::env::var_os("ORT_DYLIB_PATH"),
+                    e
+                );
+            })?;
         crate::register_exit_handler();
         Ok(environment)
     })
