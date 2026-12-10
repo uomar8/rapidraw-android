@@ -30,6 +30,7 @@ jobs:
         with:
           target: aarch64-linux-android
           cache: false
+          rustflags: ''
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
