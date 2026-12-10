@@ -51,7 +51,7 @@ jobs:
       - name: Install FFmpeg build tools (nasm/pkg-config)
         run: |
           sudo apt-get update
-          sudo apt-get install -y nasm pkg-config autoconf automake libtool
+          sudo apt-get install -y nasm pkg-config autoconf automake libtool ninja-build
 
       - name: Install frontend dependencies
         run: npm ci
@@ -62,6 +62,7 @@ jobs:
           ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
           NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
           ANDROID_API: '35'
+          ANDROID_API_LEVEL: '35'
         run: |
           chmod +x scripts/android-deps.sh scripts/android-build.sh scripts/android-apk.sh scripts/android-preflight.sh
           bash scripts/android-apk.sh
