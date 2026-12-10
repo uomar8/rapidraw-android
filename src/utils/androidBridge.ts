@@ -9,6 +9,7 @@ export interface AndroidStorageRoot {
 }
 
 export interface NativeAndroidBridge {
+  setVulkanSurfaceVisible?: (visible: boolean) => void;
   setWebViewTransparent?: (transparent: boolean) => void;
   hasAllFilesAccess?: () => boolean;
   requestAllFilesAccess?: () => void;
@@ -33,6 +34,14 @@ const getBridge = (): NativeAndroidBridge | undefined => {
 };
 
 export const isAndroidBridgeAvailable = (): boolean => Boolean(getBridge());
+
+export const setAndroidVulkanSurfaceVisible = (visible: boolean): void => {
+  try {
+    getBridge()?.setVulkanSurfaceVisible?.(visible);
+  } catch {
+    // Ignore when bridge is unavailable on desktop builds
+  }
+};
 
 export const setAndroidWebViewTransparent = (transparent: boolean): void => {
   try {

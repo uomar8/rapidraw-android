@@ -28,7 +28,7 @@ jobs:
       - name: Install Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
-          targets: aarch64-linux-android
+          target: aarch64-linux-android
           cache: false
 
       - name: Rust Cache
@@ -51,7 +51,7 @@ jobs:
       - name: Install FFmpeg build tools (nasm/pkg-config)
         run: |
           sudo apt-get update
-          sudo apt-get install -y nasm pkg-config autoconf automake libtool ninja-build
+          sudo apt-get install -y nasm pkg-config autoconf automake libtool ninja-build meson
 
       - name: Install frontend dependencies
         run: npm ci

@@ -189,6 +189,7 @@ class MainActivity : TauriActivity() {
     rootContainer = parent
 
     val surfaceView = SurfaceView(this).apply {
+      visibility = View.INVISIBLE
       setZOrderOnTop(false)
       holder.setFormat(PixelFormat.RGBA_8888)
       layoutParams = FrameLayout.LayoutParams(
@@ -269,6 +270,13 @@ class MainActivity : TauriActivity() {
   }
 
   inner class AndroidBridge {
+    @JavascriptInterface
+    fun setVulkanSurfaceVisible(visible: Boolean) {
+      runOnUiThread {
+        vulkanSurfaceView?.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+      }
+    }
+
     @JavascriptInterface
     fun setWebViewTransparent(transparent: Boolean) {
       runOnUiThread {

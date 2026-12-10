@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Panel } from '../../types/ui';
 import { PANEL_ICONS } from '../panel/PanelSwitcher';
 import { useUIStore } from '../../store/useUIStore';
+import { useEditorStore } from '../../store/useEditorStore';
 import { hapticTick } from '../../utils/haptics';
 
 type SheetSnap = 'collapsed' | 'half' | 'tall';
@@ -50,12 +51,17 @@ export default function MobileEditorSheet({
   bottomBar,
 }: MobileEditorSheetProps) {
   const workspaceMode = useUIStore((s) => s.workspaceMode);
+  const selectedImagePath = useEditorStore((s) => s.selectedImage?.path ?? null);
   const panels = workspaceMode === 'video' ? VIDEO_SHEET_PANELS : PHOTO_SHEET_PANELS;
 
-  const [snap, setSnap] = useState<SheetSnap>('half');
+  const [snap, setSnap] = useState<SheetSnap>('collapsed');
   const [dragOffsetPx, setDragOffsetPx] = useState<number>(0);
   const dragStartRef = useRef<{ y: number; startSnap: SheetSnap } | null>(null);
   const lastHandleTapRef = useRef(0);
+
+  useEffect(() => {
+    setSnap('collapsed');
+  }, [selectedImagePath]);
 
   const cycleSnap = () => {
     hapticTick();

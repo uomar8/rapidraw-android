@@ -103,7 +103,11 @@ import { useAppInitialization } from './hooks/useAppInitialization';
 import { useAndroidBackHandler } from './hooks/useAndroidBackHandler';
 import { useAdaptiveLayout } from './hooks/useAdaptiveLayout';
 import MobileSourcesDrawer from './components/mobile/MobileSourcesDrawer';
-import { consumeAndroidLaunchUri, setAndroidWebViewTransparent } from './utils/androidBridge';
+import {
+  consumeAndroidLaunchUri,
+  setAndroidVulkanSurfaceVisible,
+  setAndroidWebViewTransparent,
+} from './utils/androidBridge';
 import { debouncedSave } from './store/useEditorStore';
 import './i18n';
 
@@ -985,8 +989,30 @@ function App() {
   const hasMainContent = hasRoots || (activeView === 'editor' && !!selectedImage);
 
   const shouldHideFolderTree = useCompactPanels || useWidePanels;
-  const isWgpuActive =
-    activeView === 'editor' && appSettings?.useWgpuRenderer !== false && !!selectedImage && wgpuPhase === 'live';
+  const isAnyAndroidOverlayOpen = useUIStore(
+    (s) =>
+      s.isSettingsOpen ||
+      s.isMobileSourcesDrawerOpen ||
+      s.isImportModalOpen ||
+      s.isCopyPasteSettingsModalOpen ||
+      s.isCreateFolderModalOpen ||
+      s.isRenameFolderModalOpen ||
+      s.isRenameFileModalOpen ||
+      s.isCreateAlbumModalOpen ||
+      s.isCreateAlbumGroupModalOpen ||
+      s.isRenameAlbumModalOpen,
+  );
+  const wantWgpuSurface =
+    activeView === 'editor' &&
+    appSettings?.useWgpuRenderer !== false &&
+    !!selectedImage &&
+    !isAnyAndroidOverlayOpen;
+  const isWgpuActive = wantWgpuSurface && wgpuPhase === 'live';
+
+  useEffect(() => {
+    if (!isAndroid) return;
+    setAndroidVulkanSurfaceVisible(wantWgpuSurface);
+  }, [isAndroid, wantWgpuSurface]);
 
   useEffect(() => {
     if (!isAndroid) return;
